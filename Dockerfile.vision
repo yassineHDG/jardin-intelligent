@@ -1,0 +1,13 @@
+FROM python:3.11-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/code HF_HOME=/models
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+WORKDIR /code
+COPY requirements*.txt ./
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && pip install --no-cache-dir -r requirements-vision.txt && useradd -m -u 10001 jardin
+COPY . .
+COPY certs/ /usr/local/share/ca-certificates/jardin/
+RUN update-ca-certificates
+RUN mkdir -p /models && chmod 1777 /models
+USER jardin
+CMD ["python", "-m", "ingestion.index"]

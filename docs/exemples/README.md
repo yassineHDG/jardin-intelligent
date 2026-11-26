@@ -1,0 +1,1 @@
+Exemples V4 avec données fictives. Aucun email envoyé. Le HTML autonome peut être ouvert dans un navigateur et le .eml dans un client mail. Le lien du HTML mène aux préférences ; celui du .eml utilise une signature de démonstration sans accès réel.

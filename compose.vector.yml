@@ -1,0 +1,13 @@
+# Option CPU plus lourde : modeles telecharges au premier usage, plusieurs Go.
+services:
+  app:
+    command: [python, -m, app.supervisor]
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    environment:
+      ENABLE_VECTOR: 'true'
+      HF_HOME: /models
+    volumes:
+      - ./data:/code/data:ro
+      - model_cache:/models

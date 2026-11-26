@@ -1,0 +1,12 @@
+<script setup>
+import { ref,onMounted } from 'vue'
+import { api,toast,date } from '../state'
+import Pagination from '../components/Pagination.vue'
+import { usePaged } from '../pagination'
+const history=usePaged('/diagnostics','samples'),loading=ref(false),result=ref(null)
+const reference=history.query
+async function reload(){await history.reload()}
+async function probe(){loading.value=true;try{result.value=await api('/diagnostics/probe',{method:'POST'});await reload()}catch(e){toast(e.message,'error')}finally{loading.value=false}}
+onMounted(reload)
+</script>
+<template><div class="page"><div class="page-title"><div><span class="eyebrow">OBSERVABILITÉ</span><h1>Comprendre chaque attente.</h1><p>Comparez la recherche locale et la génération du fournisseur, avec une référence par appel.</p></div><button class="btn outline" @click="reload">Actualiser</button></div><section class="panel governance-section"><div class="panel-heading"><div><h2>Isoler le fournisseur</h2><p>Une demande très courte, sans recherche documentaire. Ce test utilise votre quota IA.</p></div></div><div class="governance-form"><button class="btn primary" :disabled="loading" @click="probe">{{loading?'Test en cours…':'Tester Gemini / Ollama sans RAG'}}</button><p v-if="result" role="status">{{result.message}} · {{result.elapsed_ms}} ms</p></div></section><section class="panel governance-section"><div class="panel-heading"><div><h2>Derniers appels</h2><p>Les mesures apparaissent après les nouvelles requêtes V4. Les références V3 restent dans les logs Docker.</p></div></div><div class="governance-form"><label class="field">Filtrer par référence<input v-model="reference" placeholder="c22e86fe1d"></label></div><div class="table-scroll"><table class="diagnostic-table"><thead><tr><th>Heure</th><th>Étape</th><th>Modèle</th><th>Durée</th><th>Résultat</th><th>Essais</th><th>Référence</th></tr></thead><tbody><tr v-for="s in history.items.value" :key="s.id||s.reference"><td>{{date(s.at)}}</td><td>{{s.operation}}</td><td>{{s.model}}</td><td>{{(s.elapsed_ms/1000).toFixed(1)}} s</td><td>{{s.outcome}}</td><td>{{s.attempts}}</td><td><code>{{s.reference}}</code></td></tr></tbody></table></div><p v-if="!history.loading.value&&!history.items.value.length" class="empty">Aucune mesure pour le moment.</p><p v-if="history.error.value" role="alert">{{history.error.value}}</p><Pagination :page="history.page.value" :total="history.total.value" :loading="history.loading.value" @change="history.go"/></section></div></template>

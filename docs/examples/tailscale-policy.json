@@ -1,0 +1,9 @@
+{
+  "hosts": {
+    "muse-agent": "100.70.20.30",
+    "jardin-pc": "100.80.20.40"
+  },
+  "grants": [
+    {"src": ["muse-agent"], "dst": ["jardin-pc"], "ip": ["tcp:8091"]}
+  ]
+}

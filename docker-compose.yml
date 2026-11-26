@@ -1,0 +1,170 @@
+x-python: &python
+  build: .
+  restart: unless-stopped
+  init: true
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://jardin:${DB_PASSWORD:?Executez scripts/configure.py}@db/jardin
+    SETTINGS_KEY: ${SETTINGS_KEY:?Executez scripts/configure.py}
+    INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Executez scripts/configure.py}
+    MQTT_HOST: mosquitto
+    DATA_DIR: /code/data
+    QDRANT_URL: http://qdrant:6333
+    MCP_URL: http://mcp:8000/mcp
+    MCP_GOOGLE_URL: http://mcp-google:8000/mcp
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - ./data:/code/data:ro
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jardin
+      POSTGRES_USER: jardin
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Executez scripts/configure.py}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U jardin -d jardin']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+  simulateur:
+    <<: *python
+    command: [python, -m, simulateur.main]
+    environment:
+      <<: *env
+      SIM_SPEED: ${SIM_SPEED:-48}
+      SIM_TICK_SECONDS: ${SIM_TICK_SECONDS:-5}
+      LATITUDE: ${LATITUDE:-33.5731}
+      LONGITUDE: ${LONGITUDE:--7.5898}
+    depends_on:
+      db:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+  mcp:
+    <<: *python
+    command: [python, -m, mcp_server]
+    # Le module est place dans mcp/ sans masquer le SDK Python mcp.
+    working_dir: /code/mcp
+    environment:
+      <<: *env
+      TELEGRAM_OWNER_ID: ${TELEGRAM_OWNER_ID:-0}
+      ALLOW_IRRIGATION: ${ALLOW_IRRIGATION:-false}
+      OBSERVATION_DAYS: ${OBSERVATION_DAYS:-7}
+      RAIN_THRESHOLD_MM: ${RAIN_THRESHOLD_MM:-5}
+      LATITUDE: ${LATITUDE:-33.5731}
+      LONGITUDE: ${LONGITUDE:--7.5898}
+  mcp-google:
+    <<: *python
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    command: [python, server.py]
+    working_dir: /code/mcp-google
+    environment:
+      <<: *env
+      SIM_SPEED: ${SIM_SPEED:-48}
+      GOOGLE_ENABLED: ${GOOGLE_ENABLED:-false}
+      GOOGLE_SENDER: ${GOOGLE_SENDER:-elhodiguyyassine@gmail.com}
+      REPORT_RECIPIENT: ${REPORT_RECIPIENT:-elhodiguyyassine@gmail.com}
+      GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-primary}
+      TZ: ${TZ:-Africa/Casablanca}
+    volumes:
+      - ./secrets:/tokens
+  app:
+    <<: *python
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    command: [python, -m, app.supervisor]
+    volumes:
+      - ./data:/code/data:ro
+      - model_cache:/models
+    env_file: .env
+    environment:
+      <<: *env
+      HF_HOME: /models
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      db:
+        condition: service_healthy
+      mcp:
+        condition: service_started
+      mcp-google:
+        condition: service_started
+  admin:
+    <<: *python
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    command: [uvicorn, admin.api:app, --host, 0.0.0.0, --port, '8080', --no-access-log]
+    env_file: .env
+    environment:
+      <<: *env
+      HF_HOME: /models
+      TOKENS_DIR: /tokens
+      ADMIN_PUBLIC_URL: ${ADMIN_PUBLIC_URL:-http://localhost:8088}
+    volumes:
+      - ./data:/code/data
+      - ./secrets:/tokens
+      - model_cache:/models
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - '${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8088}:80'
+    depends_on:
+      - admin
+  mcp-admin:
+    <<: *python
+    profiles: [muse]
+    command: [python, -m, muse_gateway.server]
+    env_file: .env
+    environment:
+      <<: *env
+      ADMIN_API_URL: http://admin:8080
+    ports:
+      - '${TAILSCALE_IP:-127.0.0.1}:${MCP_ADMIN_PORT:-8091}:8000'
+    depends_on:
+      db:
+        condition: service_healthy
+      admin:
+        condition: service_started
+  ingestion:
+    <<: *python
+    profiles: [tools]
+    command: [python, -m, ingestion.index]
+    environment:
+      <<: *env
+      ENABLE_VECTOR: ${ENABLE_VECTOR:-false}
+  ingestion-vision:
+    <<: *python
+    profiles: [vision]
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    command: [python, -m, ingestion.index]
+    env_file: .env
+    environment:
+      <<: *env
+      ENABLE_VECTOR: 'true'
+volumes:
+  db_data:
+  qdrant_data:
+  model_cache:

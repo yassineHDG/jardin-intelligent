@@ -1,0 +1,6 @@
+[
+  {"id":"zone1","name":"Pot tomates","plant":"tomate (exemple)","moisture":25,"threshold":30,"duration":10,"flow":0.5,"dry_rate":0.4,"gain":0.8},
+  {"id":"zone2","name":"Bac aromates","plant":"basilic (exemple)","moisture":45,"threshold":30,"duration":8,"flow":0.4,"dry_rate":0.5,"gain":0.8},
+  {"id":"zone3","name":"Pot olivier","plant":"olivier (exemple)","moisture":55,"threshold":25,"duration":6,"flow":0.5,"dry_rate":0.2,"gain":0.6},
+  {"id":"zone4","name":"Massif virtuel","plant":"bougainvillier (exemple)","moisture":40,"threshold":25,"duration":8,"flow":0.5,"dry_rate":0.3,"gain":0.7}
+]
