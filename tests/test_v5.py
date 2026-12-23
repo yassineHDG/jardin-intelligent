@@ -217,3 +217,46 @@ def test_muse_status_checks_internal_mcp_without_credentials(owner,monkeypatch):
     assert r.json()['reachable'] and r.json()['authentication_required']
     assert observed[0][0]=='http://mcp-admin:8000/mcp'
     assert 'Authorization' not in observed[0][1]['headers']
+
+
+def test_slow_telegram_preview_does_not_block_gemini_stream(monkeypatch):
+    import app.bot as bot
+    import app.llm as llm
+
+    async def scenario():
+        preview_started = asyncio.Event()
+        preview_cancelled = asyncio.Event()
+
+        async def slow_reply(*args, **kwargs):
+            preview_started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                preview_cancelled.set()
+
+        async def chunks():
+            yield SimpleNamespace(text='Première partie. ')
+            await preview_started.wait()
+            yield SimpleNamespace(text='Réponse complète.')
+
+        async def open_stream(**kwargs):
+            return chunks()
+
+        async def fake_agent(state, config):
+            return await llm.generate('Question de test')
+
+        fake_client = SimpleNamespace(aio=SimpleNamespace(
+            models=SimpleNamespace(generate_content_stream=open_stream),
+            aclose=AsyncMock(),
+        ))
+        monkeypatch.setattr(llm, 'client', lambda: fake_client)
+        monkeypatch.setattr(llm, 'setting', lambda key, default=None: default)
+        monkeypatch.setattr(llm, 'record_metric', lambda *args: None)
+        monkeypatch.setattr(bot.graph, 'ainvoke', fake_agent)
+        update = SimpleNamespace(effective_message=SimpleNamespace(reply_text=slow_reply))
+        result = await asyncio.wait_for(bot.invoke_agent(update, None, {}, {}), timeout=1)
+        assert result == 'Première partie. Réponse complète.'
+        assert preview_cancelled.is_set()
+        assert llm.stream_sink.get() is None
+
+    asyncio.run(scenario())

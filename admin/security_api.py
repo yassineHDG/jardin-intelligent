@@ -6,8 +6,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from sqlalchemy import select,delete,func,or_
 from admin.auth import authenticate,password_hash
 from common.db import Session,now,audit,value,put,Conversation,Audit
-from common.admin_models import Account,ApiCredential,Asset,Metric
-from common.security import ROLES
+from common.admin_models import Account,ApiCredential,Asset,Metric,LoginSession
 router=APIRouter(prefix='/api')
 
 class AccessBody(BaseModel):
@@ -16,7 +15,10 @@ class AccessBody(BaseModel):
     collections:list[str]=Field(default_factory=lambda:['general'],max_length=100)
     active:bool=True
 
-class AccountBody(AccessBody):
+class AccountAccessBody(AccessBody):
+    role: Literal['admin', 'user', 'operator', 'reader'] = 'user'
+
+class AccountBody(AccountAccessBody):
     username:str=Field(min_length=2,max_length=80,pattern=r'^[a-zA-Z0-9_.-]+$')
     password:str=Field(min_length=10,max_length=200)
 
@@ -31,9 +33,10 @@ class DocumentAccess(BaseModel):
 
 @router.get('/security')
 def inventory(include_events:bool=True,auth=Depends(authenticate)):
+    is_admin = auth['principal']['role'] == 'admin'
     with Session() as s:
-        return {'accounts':[{'id':a.id,'username':a.username,'role':a.role,'collections':json.loads(a.collections),'active':a.active} for a in s.scalars(select(Account))],
-                'clients':[{'id':c.id,'name':c.name,'role':c.role,'collections':json.loads(c.collections),'active':c.active,'expires':c.expires} for c in s.scalars(select(ApiCredential))],
+        return {'accounts':[{'id':a.id,'username':a.username,'role':a.role,'collections':json.loads(a.collections),'active':a.active} for a in s.scalars(select(Account))] if is_admin else [],
+                'clients':[{'id':c.id,'name':c.name,'role':c.role,'collections':json.loads(c.collections),'active':c.active,'expires':c.expires} for c in s.scalars(select(ApiCredential))] if is_admin else [],
                 'events':[{'id':a.id,'at':a.at,'actor':a.actor,'event':a.event,'detail':json.loads(a.detail)} for a in s.scalars(select(Audit).where(Audit.event.in_(['api_operation','access_changed','document_access','credential_created','credential_revoked','muse_operation','privacy_request','zone_image_changed','zone_image_deleted'])).order_by(Audit.at.desc(),Audit.id.desc()).limit(50))] if include_events else [],
                 'privacy_requests':value(s,'privacy_requests',[]),
                 'last_muse_operation':s.scalar(select(Audit.at).where(Audit.event=='muse_operation').order_by(Audit.at.desc()).limit(1)),
@@ -48,11 +51,13 @@ def add_account(body:AccountBody,auth=Depends(authenticate)):
         return {'id':row.id}
 
 @router.put('/security/accounts/{account_id}')
-def edit_account(account_id:str,body:AccessBody,auth=Depends(authenticate)):
+def edit_account(account_id:str,body:AccountAccessBody,auth=Depends(authenticate)):
     with Session.begin() as s:
         row=s.get(Account,account_id)
         if not row:raise HTTPException(404,'Compte introuvable')
         row.role=body.role;row.active=body.active;row.collections=json.dumps(body.collections)
+        if not body.active:
+            s.execute(delete(LoginSession).where(LoginSession.principal == row.id))
         audit(s,'access_changed',{'target':row.id,'role':row.role,'active':row.active},auth['principal']['id'])
     return {'updated':True}
 

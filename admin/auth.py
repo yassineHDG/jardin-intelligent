@@ -1,12 +1,15 @@
+import base64
+import binascii
 import hashlib
 import hmac
 import json
 import os
 import secrets
 import threading
+import jwt
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import text, delete
-from common.db import Session, State, engine, value, put, now, audit
+from common.db import Session, engine, value, put, now, audit
 from common.admin_models import LoginSession
 
 _lock=threading.Lock()
@@ -19,16 +22,61 @@ def password_hash(password,salt=None):
     key=hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=32768,r=8,p=1,maxmem=128*1024*1024).hex()
     return {'salt':salt,'hash':key}
 
-def establish(response,principal='legacy-admin'):
-    token=secrets.token_urlsafe(40)
-    csrf=secrets.token_urlsafe(32)
-    with Session.begin() as s:
-        s.execute(delete(LoginSession).where(LoginSession.expires<now()))
-        s.add(LoginSession(id=hashlib.sha256(token.encode()).hexdigest(),principal=principal,csrf=csrf,expires=now()+8*3600))
-    response.set_cookie('jardin_session',token,httponly=True,samesite='strict',max_age=8*3600,
-                        secure=os.getenv('ADMIN_SECURE_COOKIE','false')=='true',path='/')
+SESSION_SECONDS = 8 * 3600
+JWT_ISSUER = 'jardin-studio'
+JWT_AUDIENCE = 'jardin-studio-web'
+
+
+def session_signing_key():
+    # Derive an independent signing key from the installation's existing secret.
+    try:
+        root = base64.b64decode(os.environ['SETTINGS_KEY'], altchars=b'-_', validate=True)
+    except (KeyError, ValueError, binascii.Error) as error:
+        raise HTTPException(503, 'Clé de session indisponible') from error
+    if len(root) != 32:
+        raise HTTPException(503, 'Clé de session indisponible')
+    return hmac.digest(root, b'jardin-studio/web-session-jwt/v1', 'sha256')
+
+
+def encode_session(subject, session_id, issued_at):
+    return jwt.encode({
+        'sub': subject, 'jti': session_id, 'iat': issued_at,
+        'exp': issued_at + SESSION_SECONDS, 'iss': JWT_ISSUER, 'aud': JWT_AUDIENCE,
+    }, session_signing_key(), algorithm='HS256')
+
+
+def decode_session(token):
+    if not token or len(token) > 2048:
+        raise HTTPException(401, 'Connectez-vous à Jardin Studio')
+    try:
+        return jwt.decode(
+            token, session_signing_key(), algorithms=['HS256'],
+            issuer=JWT_ISSUER, audience=JWT_AUDIENCE,
+            options={'require': ['sub', 'jti', 'iat', 'exp', 'iss', 'aud']},
+        )
+    except jwt.InvalidTokenError as error:
+        raise HTTPException(401, 'Session invalide ou expirée') from error
+
+
+def establish(response, principal='legacy-admin'):
     from common.security import account_principal
-    return {'authenticated':True,'csrf':csrf,'principal':account_principal(principal)}
+
+    account = account_principal(principal)
+    if not account:
+        raise HTTPException(401, 'Compte désactivé')
+    issued_at = int(now())
+    session_id = secrets.token_urlsafe(32)
+    token = encode_session(principal, session_id, issued_at)
+    csrf = secrets.token_urlsafe(32)
+    with Session.begin() as s:
+        s.execute(delete(LoginSession).where(LoginSession.expires <= issued_at))
+        s.add(LoginSession(id=session_id, principal=principal, csrf=csrf,
+                           expires=issued_at + SESSION_SECONDS))
+    response.set_cookie('jardin_session', token, httponly=True, samesite='strict',
+                        max_age=SESSION_SECONDS, secure=os.getenv('ADMIN_SECURE_COOKIE', 'false') == 'true',
+                        path='/')
+    return {'authenticated': True, 'csrf': csrf, 'principal': account}
+
 
 def authenticate(request:Request):
     from common.security import token_principal,account_principal,authorize
@@ -39,10 +87,11 @@ def authenticate(request:Request):
         if not principal:raise HTTPException(401,'Accès expiré ou révoqué')
         csrf='';sid=principal['id']
     else:
-        token=request.cookies.get('jardin_session','')
+        claims = decode_session(request.cookies.get('jardin_session', ''))
         with Session() as s:
-            row=s.get(LoginSession,hashlib.sha256(token.encode()).hexdigest()) if token else None
-            if not row or row.expires<now():raise HTTPException(401,'Connectez-vous à votre espace administrateur')
+            row = s.get(LoginSession, claims['jti'])
+            if not row or row.expires <= now() or row.principal != claims['sub']:
+                raise HTTPException(401, 'Session expirée ou révoquée')
             principal=account_principal(row.principal);csrf=row.csrf;sid=row.id
         if not principal:raise HTTPException(401,'Compte désactivé')
         if request.method not in ('GET','HEAD','OPTIONS') and not hmac.compare_digest(request.headers.get('x-csrf-token',''),csrf):

@@ -21,6 +21,24 @@ def tokens(text):
     text=''.join(c for c in unicodedata.normalize('NFKD',text.lower()) if not unicodedata.combining(c))
     return [t for t in re.findall(r'\w+',text) if t not in STOP and len(t)>1]
 
+def rerank_shortlist(question, candidates, limit, scorer, initial, threshold):
+    """Score the strongest RRF candidates first; extend only if evidence is thin.
+    Never reuse scores across requests or alter access restrictions or thresholds.
+    """
+    initial=min(len(candidates),max(limit,initial))
+    def score(batch):
+        values=list(scorer.predict([(question,d['text']) for d in batch]))
+        if len(values)!=len(batch) or any(not math.isfinite(float(v)) for v in values):
+            raise ValueError('Invalid reranker scores')
+        return [{**d,'rerank_score':float(v)} for d,v in zip(batch,values)]
+    scored=score(candidates[:initial])
+    expanded=initial<len(candidates) and sum(d['rerank_score']>=threshold for d in scored)<min(2,limit)
+    if expanded:
+        scored.extend(score(candidates[initial:]))
+    ranked=sorted((d for d in scored if d['rerank_score']>=threshold),key=lambda d:d['rerank_score'],reverse=True)
+    return ranked,len(scored),expanded
+
+
 def _search_trace(question,image=None,limit=None,plant='',asset_id='',principal=None):
     from common.security import can_read
     start=time.perf_counter();timings={}
@@ -102,6 +120,7 @@ def _search_trace(question,image=None,limit=None,plant='',asset_id='',principal=
         except Exception as e:
             warnings.append(str(e) if isinstance(e,ValueError) else 'Qdrant ou modele indisponible : repli sur recherche lexicale')
             if mode=='semantic':ranks=[(lexical,1,'lexical')]
+    fusion_started=time.perf_counter()
     fused,items={},{}
     k=int(get('RRF_K',60))
     for ranked,weight,channel in ranks:
@@ -109,19 +128,22 @@ def _search_trace(question,image=None,limit=None,plant='',asset_id='',principal=
             key=d['id'];fused[key]=fused.get(key,0)+weight/(k+position)
             items[key]={**items.get(key,{}),**d}
     result=[{**items[key],'fusion_score':fused[key]} for key in sorted(fused,key=fused.get,reverse=True)[:candidates]]
+    timings["fusion_ms"]=round((time.perf_counter()-fusion_started)*1000,1)
     candidate_count=len(result)
+    reranked_count=0;rerank_expanded=False;filtered=0
     if get('RERANK_ENABLED','false')=='true' and result:
         try:
             stage=time.perf_counter()
-            scores=rerank_model(get('RERANK_MODEL')).predict([(question,d['text']) for d in result])
-            result=sorted([{**d,'rerank_score':float(score)} for d,score in zip(result,scores)],key=lambda d:d['rerank_score'],reverse=True)
-            timings['rerank_ms']=round((time.perf_counter()-stage)*1000,1)
             threshold=float(get('MIN_RERANK_SCORE',0))
-            result=[d for d in result if d['rerank_score']>=threshold]
+            result,reranked_count,rerank_expanded=rerank_shortlist(
+                question,result,limit,rerank_model(get('RERANK_MODEL')),
+                int(get('RERANK_CANDIDATES',10)),threshold)
+            timings['rerank_ms']=round((time.perf_counter()-stage)*1000,1)
+            filtered=reranked_count-len(result)
         except Exception:
             warnings.append('Reranker indisponible : ordre de fusion conserve')
     if candidate_count and not result:warnings.append('Aucune source suffisamment pertinente après filtrage. Les scores ne sont pas des probabilités de vérité.')
-    return {'results':result[:limit], 'timings':timings, 'filtered':candidate_count-len(result),'warnings':warnings,'mode':mode,
+    return {'results':result[:limit], 'timings':timings, 'filtered':filtered,'reranked_candidates':reranked_count,'rerank_expanded':rerank_expanded,'warnings':warnings,'mode':mode,
             'elapsed_ms':round((time.perf_counter()-start)*1000,1),'candidates':candidate_count,
             'generation':manifest.get('generation'),'query':question}
 

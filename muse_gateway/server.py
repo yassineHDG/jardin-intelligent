@@ -1,5 +1,6 @@
 """MCP privé Tailscale : API métier authentifiée, aucun shell ni URL fournie par le modèle."""
 import base64
+import binascii
 import json
 import logging
 import os
@@ -25,6 +26,7 @@ READS={'overview':'/overview','zones':'/zones','files':'/files','settings':'/set
        'vector':'/vector','google':'/google/status','security':'/security','diagnostics':'/diagnostics','export':'/privacy/export'}
 WRITES={
  'create_zone':('POST','/zones'),'update_zone':('PUT','/zones/{id}'),
+ 'upload_zone_image':('POST','/zones/{id}/image'),
  'save_settings':('PUT','/settings'),'edit_document':('PATCH','/files/{id}'),
  'delete_document':('DELETE','/files/{id}'),'upload_document':('UPLOAD','/files'),
  'set_document_access':('PUT','/security/documents/{id}'),
@@ -58,7 +60,25 @@ async def api_request(method,path,payload=None):
     header=auth_header()
     base=os.getenv('ADMIN_API_URL','http://admin:8080').rstrip('/')
     async with httpx.AsyncClient(timeout=240,trust_env=False,follow_redirects=False) as c:
-        if method=='UPLOAD':
+        if method=='POST' and re.fullmatch(r'/zones/[A-Za-z0-9_-]{1,120}/image',path):
+            # Only this existing endpoint accepts image multipart. Storage, normalization,
+            # authorization and version hashing stay in the admin API.
+            from common.zone_images import MAX_BYTES
+            p=payload or {};mime=p.get('mime_type');filename=p.get('filename');encoded=p.get('content_base64')
+            if mime not in ('image/jpeg','image/png','image/webp'):
+                raise ValueError('Type MIME refusé : image/jpeg, image/png ou image/webp uniquement')
+            if not isinstance(filename,str) or not filename.strip():
+                raise ValueError('Nom de fichier requis')
+            if not isinstance(encoded,str):
+                raise ValueError('Base64 invalide')
+            if len(encoded)>4*((MAX_BYTES+2)//3):
+                raise ValueError('Image limitée à 5 Mo')
+            try:raw=base64.b64decode(encoded,validate=True)
+            except (binascii.Error,ValueError):raise ValueError('Base64 invalide') from None
+            if not raw:raise ValueError('Image vide')
+            if len(raw)>MAX_BYTES:raise ValueError('Image limitée à 5 Mo')
+            r=await c.post(base+'/api'+path,headers={'Authorization':header},files={'file':(filename,raw,mime)})
+        elif method=='UPLOAD':
             p=payload or {};raw=base64.b64decode(p.get('content_base64',''),validate=True)
             if not raw or len(raw)>50*1024*1024:raise ValueError('Fichier vide ou supérieur à 50 Mo')
             r=await c.post(base+'/api'+path,headers={'Authorization':header},files={'file':(p.get('filename','document.pdf'),raw,p.get('mime_type','application/octet-stream'))},data=p.get('fields',{}))
@@ -127,6 +147,7 @@ async def manage_platform(operation:str,payload:dict,ctx:Context,resource_id:str
                     'message':'Ce client ne permet pas la confirmation MCP. Le propriétaire peut autoriser une délégation permanente dans Sécurité et accès, ou réaliser cette opération dans le frontend.'}
         if answer.action!='accept' or answer.data!='Confirmer':return {'status':'cancelled','executed':False}
     result=await api_request(method,path,payload)
+    if operation=='upload_zone_image':result={'zone_id':resource_id,'image_version':result['image_version']}
     with Session.begin() as s:audit(s,'muse_operation',{'operation':operation,'resource':resource_id},p['id'])
     return {'executed':True,'result':result}
 

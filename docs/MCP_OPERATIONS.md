@@ -26,6 +26,7 @@ Aucun chemin du PC ni URL de téléchargement n’est accepté à la place d’u
 | update_zone | mêmes paramètres sans initial_moisture, avec revision | ID zone |
 | save_settings | values : objet des champs de réglage | — |
 | upload_document | filename, content_base64, mime_type | — |
+| upload_zone_image | filename, content_base64, mime_type (JPEG, PNG, WebP ; 5 Mo ; même stockage que le frontend) | ID zone |
 | edit_document | title, source, date, plant, description, verified | ID document |
 | delete_document | {} | ID document |
 | set_document_access | collection, roles | ID document |

@@ -17,7 +17,12 @@ def f(key, label, group, default='', kind='text', **more):
 FIELDS = [
  f('LLM_PROVIDER','Fournisseur du modele','environment','gemini','select',options=['gemini','ollama']),
  f('GEMINI_API_KEY','Cle API Gemini','environment','','secret'),
- f('GEMINI_MODEL','Modele Gemini','environment','gemini-3.6-flash'),
+ f('GEMINI_MODEL','Modele Gemini (photo et transcription)','environment','gemini-3.6-flash'),
+ f('GEMINI_TEXT_MODEL','Modele Gemini texte principal','environment','gemini-3.1-flash-lite'),
+ f('TEXT_PRIMARY_TIMEOUT_SECONDS','Budget Gemini texte (secondes)','environment',15,'number',min=5,max=30),
+ f('TEXT_FIRST_TOKEN_SECONDS','Delai premier fragment Gemini (secondes)','environment',12,'number',min=2,max=25),
+ f('TEXT_TOTAL_TIMEOUT_SECONDS','Budget total generation texte (secondes)','environment',30,'number',min=10,max=60),
+ f('OLLAMA_FALLBACK_ENABLED','Secours local Ollama pour le texte','environment',True,'toggle'),
  f('GEMINI_TTS_MODEL','Modele vocal Gemini','environment','gemini-3.8-flash-tts'),
  f('LLM_TIMEOUT_SECONDS','Délai total par appel IA (secondes)','environment',75,'number',min=5,max=180),
  f('LLM_RETRIES','Reprises après erreur temporaire','environment',1,'number',min=0,max=2),
@@ -29,7 +34,7 @@ FIELDS = [
  f('REPORTS_AUTOMATIC','Recevoir le rapport automatique','connections',True,'toggle'),
  f('GEMINI_VOICE','Voix Gemini','environment','Kore'),
  f('OLLAMA_URL','Adresse Ollama','environment','http://host.docker.internal:11434','url'),
- f('OLLAMA_MODEL','Modele Ollama','environment','llama3.2'),
+ f('OLLAMA_MODEL','Modele Ollama','environment','llama3.2:3b'),
  f('RESPONSE_LANGUAGE','Langue de reponse','environment','francais','select',options=['francais','darija marocaine','arabe','english']),
  f('TZ','Fuseau horaire','environment','Africa/Casablanca'),
  f('LATITUDE','Latitude','environment',33.5731,'number',min=-90,max=90,step=0.0001),
@@ -49,7 +54,8 @@ FIELDS = [
  f('INDEX_IMAGES','Indexer les images verifiees','vector',True,'toggle'),
  f('SEARCH_MODE','Mode de recherche','search','lexical','select',options=['lexical','hybrid','semantic']),
  f('TOP_K','Passages retenus','search',5,'number',min=1,max=20),
- f('SEARCH_CANDIDATES','Candidats avant reranking','search',30,'number',min=5,max=100),
+ f('SEARCH_CANDIDATES','Candidats avant reranking','search',15,'number',min=5,max=100),
+ f('RERANK_CANDIDATES','Candidats initialement reclasses (extension si moins de 2 passages pertinents)','search',10,'number',min=5,max=100),
  f('RRF_K','Constante de fusion RRF','search',60,'number',min=1,max=200),
  f('LEXICAL_WEIGHT','Poids recherche lexicale','search',1.0,'number',min=0,max=5,step=0.1),
  f('VECTOR_WEIGHT','Poids recherche vectorielle','search',1.0,'number',min=0,max=5,step=0.1),
@@ -60,7 +66,7 @@ FIELDS = [
  f('AGENT_STYLE','Style de reponse','agent','pedagogique','select',options=['concis','pedagogique','detaille']),
  f('AGENT_INSTRUCTIONS','Consignes complementaires','agent','','textarea'),
  f('TEMPERATURE','Temperature du modele','agent',0.1,'number',min=0,max=1,step=0.05),
- f('MAX_OUTPUT_TOKENS','Limite de generation (tokens)','agent',2048,'number',min=256,max=8192),
+ f('MAX_OUTPUT_TOKENS','Limite de generation (tokens)','agent',1024,'number',min=256,max=8192),
  f('MAX_CONTEXT_CHARS','Budget du contexte (caracteres)','agent',8000,'number',min=1200,max=60000),
  f('HISTORY_TURNS','Tours precedents conserves dans le contexte','agent',3,'number',min=0,max=20),
  f('AGENT_RECURSION_LIMIT','Limite de parcours LangGraph','agent',10,'number',min=4,max=30),
@@ -134,9 +140,17 @@ def typed(key):
         return int(n) if n.is_integer() else n
     return val
 
-def public_settings():
-    return {'fields': FIELDS, 'values': {k: typed(k) for k in SPEC if k not in SECRETS},
-            'secrets': {k: bool(get(k)) for k in SECRETS}}
+# Changing connection identities or endpoints can delegate rights or forward
+# existing credentials to another service.
+IDENTITY_SETTINGS = SECRETS | {f['key'] for f in FIELDS if f['type'] == 'url'} | {
+    'MUSE_STANDING_APPROVAL', 'TELEGRAM_OWNER_ID',
+}
+
+
+def public_settings(*, include_identity=True):
+    fields = FIELDS if include_identity else [f for f in FIELDS if f['key'] not in IDENTITY_SETTINGS]
+    return {'fields': fields, 'values': {f['key']: typed(f['key']) for f in fields if f['key'] not in SECRETS},
+            'secrets': {k: bool(get(k)) for k in SECRETS} if include_identity else {}}
 
 def validate(updates):
     from math import isfinite

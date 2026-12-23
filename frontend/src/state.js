@@ -19,7 +19,9 @@ export async function refresh(){
   const paged=['security','security-accounts','security-documents','diagnostics'].includes(location.hash.slice(1))
   const [overview,files,jobs]=await Promise.all([api('/overview'),paged?Promise.resolve(state.files):api('/files'),api('/jobs')]);Object.assign(state,{overview,files,jobs})
 }
-export async function load(){state.settings=state.principal?.role==='admin'?await api('/settings'):{fields:[],values:{},secrets:{}};await refresh()}
+export const isAdmin=()=>state.principal?.role==='admin'
+export const canManageWorkspace=()=>isAdmin()||state.principal?.role==='user'
+export async function load(){state.settings=canManageWorkspace()?await api('/settings'):{fields:[],values:{},secrets:{}};await refresh()}
 export async function runTask(kind,confirmation=''){
   await api('/jobs',{method:'POST',body:JSON.stringify({kind,confirmation})});await refresh();toast('Tâche ajoutee. Vous pouvez suivre sa progression ici.')
 }
@@ -39,5 +41,5 @@ export function applyAppearance(){
   const sample=document.createElement('div');sample.className='fx-'+effect;sample.style.display='none';document.body.append(sample)
   const computed=getComputedStyle(sample);const background=computed.backgroundImage;const size=computed.backgroundSize;sample.remove()
   document.documentElement.style.setProperty('--hero-texture-size','auto, '+size)
-  document.documentElement.style.setProperty('--hero-texture',reduced?'none':'linear-gradient(#0e312b80,#0e312b80),'+(background==='none'?'linear-gradient(#173f33,#173f33)':background))
+  document.documentElement.style.setProperty('--hero-texture',reduced?'none':'linear-gradient(var(--dark-glass),var(--dark-glass)),'+(background==='none'?'linear-gradient(var(--forest-deep),var(--forest-deep))':background))
 }

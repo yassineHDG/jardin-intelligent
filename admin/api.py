@@ -16,10 +16,10 @@ from sqlalchemy import select, func, delete
 from common.db import Session, Document, Audit, Outbox, State, bootstrap, value, put, now, uid, audit
 from common.admin_models import Asset, ChunkAsset, Task, LoginSession, OAuthState
 from common.assets import corpus_lock, CorpusBusy, root, safe_path, sync_disk, invalidate_asset, serialize
-from common.settings import public_settings, save, get, encrypt, decrypt
-from common.retrieval import search_trace
+from common.settings import IDENTITY_SETTINGS, public_settings, save, get, encrypt, decrypt
+from common.service_client import rag_search as search_trace, agent_run
 from common.status import status
-from common.security import can_read,require_asset
+from common.security import can_read,require_asset,has_workspace_access
 from common.vector import client
 from admin.auth import authenticate, setup, login, password_hash
 from admin import jobs
@@ -32,7 +32,7 @@ async def lifespan(app):
     yield
     jobs.stop()
 
-app=FastAPI(title='Jardin Studio',version='5.0.0',lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title='Jardin Studio',version='5.1.0',lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request,error):
@@ -121,11 +121,17 @@ def logout(response:Response,auth=Depends(authenticate)):
     return {'ok':True}
 
 @app.get('/api/settings')
-def settings(auth=Depends(authenticate)):return public_settings()
+def settings(auth=Depends(authenticate)):
+    return public_settings(include_identity=auth['principal']['role'] == 'admin')
 
 @app.put('/api/settings')
 def settings_save(body:SettingsBody,auth=Depends(authenticate)):
-    with corpus_lock():return save(body.values)
+    is_admin = auth['principal']['role'] == 'admin'
+    if not is_admin and IDENTITY_SETTINGS.intersection(body.values):
+        raise HTTPException(403, 'La gestion des identités et connexions exige le rôle administrateur')
+    with corpus_lock():
+        save(body.values)
+        return public_settings(include_identity=is_admin)
 
 @app.get('/api/overview')
 def overview(auth=Depends(authenticate)):
@@ -136,9 +142,9 @@ def overview(auth=Depends(authenticate)):
         events=list(s.scalars(select(Audit).order_by(Audit.at.desc()).limit(8)))
         return {'files':len(assets),'verified_files':sum(a.verified for a in assets),
             'bytes':sum(a.size for a in assets),'chunks':sum(1 for _ in s.scalars(select(ChunkAsset).where(ChunkAsset.asset_id.in_([a.id for a in assets])))),
-            'images':sum(a.kind=='image' for a in assets),'manifest':manifest if auth['principal']['role']=='admin' else {},
-            'garden':status(),'tasks':[task_json(t) for t in tasks] if auth['principal']['role']=='admin' else [],
-            'events':[{'at':a.at,'event':a.event,'actor':a.actor} for a in events] if auth['principal']['role']=='admin' else [],
+            'images':sum(a.kind=='image' for a in assets),'manifest':manifest if has_workspace_access(auth['principal']) else {},
+            'garden':status(),'tasks':[task_json(t) for t in tasks] if has_workspace_access(auth['principal']) else [],
+            'events':[{'at':a.at,'event':a.event,'actor':a.actor} for a in events] if has_workspace_access(auth['principal']) else [],
             'setup':{'gemini':bool(get('GEMINI_API_KEY')) or get('LLM_PROVIDER')=='ollama',
                      'telegram':bool(get('TELEGRAM_BOT_TOKEN')) and get('TELEGRAM_OWNER_ID','0')!='0',
                      'corpus':any(a.verified for a in assets),'index':bool(manifest.get('generation'))}}
@@ -234,7 +240,7 @@ def search_test(body:SearchBody,auth=Depends(authenticate)):
 
 @app.get('/api/jobs')
 def tasks(auth=Depends(authenticate)):
-    if auth['principal']['role']!='admin':return []
+    if not has_workspace_access(auth['principal']):return []
     with Session() as s:return [task_json(t) for t in s.scalars(select(Task).order_by(Task.created.desc()).limit(50))]
 
 def task_json(t):
@@ -386,15 +392,10 @@ async def image_search(request:Request,file:UploadFile=File(...),auth=Depends(au
 
 @app.post('/api/agent/test')
 async def agent_test(body:SearchBody,auth=Depends(authenticate)):
-    import time
-    from app.agent import graph
-    trace=[];answer='';start=time.perf_counter()
-    async for update in graph.astream({'question':body.query,'owner':auth['principal']['id'],'principal':auth['principal']},
-                                      config={'recursion_limit':int(get('AGENT_RECURSION_LIMIT',10))}):
-        for name,data in (update or {}).items():
-            trace.append({'node':name,'elapsed_ms':round((time.perf_counter()-start)*1000,1)})
-            if isinstance(data,dict) and 'answer' in data:answer=data['answer']
-    return {'answer':answer,'trace':trace,'actions_executed':False}
+    result=await agent_run({'question':body.query,'owner':auth['principal']['id'],'principal':auth['principal']},
+                           config={'recursion_limit':int(get('AGENT_RECURSION_LIMIT',10))})
+    return {'answer':result['answer'],'trace':result.get('trace',[]),'actions_executed':False}
+
 
 @app.post('/api/jobs/{task_id}/retry')
 def task_retry(task_id:str,auth=Depends(authenticate)):

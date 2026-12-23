@@ -8,7 +8,7 @@ from typing import TypedDict
 from sqlalchemy import select
 from langgraph.graph import StateGraph, START, END
 from common.settings import get as setting
-from common.retrieval import search_trace
+from common.service_client import rag_search as search_trace
 from common.db import Session, Conversation, audit
 from app.llm import generate, ModelUnavailable, record_metric
 
@@ -30,6 +30,7 @@ class State(TypedDict,total=False):
     observation:str
     photo_error:str
     timings:dict
+    generation_outcome:str
     clarification:bool
     retrieval_error:bool
 
@@ -135,18 +136,28 @@ async def answer(state):
         'HISTORIQUE : '+json.dumps(state.get('history',[]),ensure_ascii=False)+'\n'
         'OBSERVATION PHOTO : '+state.get('observation','aucune')+'\nSOURCES :\n'+'\n\n'.join(context)+'\nQUESTION : '+state['question'])
     started=time.perf_counter()
+    outcome='ok'
     try:
         text=cited_answer(await generate(prompt),included)
     except Exception as error:
+        outcome='document_fallback'
         detail=error.user_message if isinstance(error,ModelUnavailable) else 'La génération n’a pas abouti.'
         text='⏳ **Réponse IA indisponible**\n\n'+detail+'\n\n'
         if state.get('observation'):text+='L’observation précédente ne permet pas d’établir un diagnostic. '
         if needs_clarification(state['question']) or any(w in state['question'].lower() for w in ('maladie','traitement','plante va mal')):
             text+=CLARIFY
-        else:text+='Les passages ne sont pas interprétés automatiquement. Utilisez /recherche suivi de votre question pour consulter les passages et leurs scores sans génération IA, ou réessayez plus tard.'
+        else:
+            # Fail closed on passages containing treatment/pesticide indicators.
+            # Source excerpts are unverified interpretations and never advice.
+            sensitive=re.compile(r'traitement|pesticid|fongicid|insecticid|herbicid|acaricid|dosage|dose|produit phytosanitaire|propamocarbe',re.I)
+            safe=[d for d in included if not sensitive.search(d['title']+' '+d['text'])]
+            if safe:
+                text+='Voici les extraits documentaires disponibles (sans interpretation IA) :\n\n'+'\n\n'.join(f'[{i}] {d["title"]}, p. {d["page"]} : {d["text"][:650]}' for i,d in enumerate(safe[:3],1))
+            else:
+                text+='Les extraits ne peuvent pas etre presentes sans interpretation fiable. Utilisez le laboratoire de recherche ou reessayez.'
     timings={**state.get('timings',{}),'generation_ms':round((time.perf_counter()-started)*1000,1)}
     log.info('agent timings_ms=%s',json.dumps(timings))
-    return {'answer':text,'timings':timings}
+    return {'answer':text,'timings':timings,'generation_outcome':outcome}
 
 
 async def save(state):

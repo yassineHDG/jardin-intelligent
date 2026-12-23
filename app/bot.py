@@ -16,8 +16,11 @@ from common.presentation import telegram_chunks, plain_text, escape_md, age_labe
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 from common.db import Session, Zone, Outbox, State, Run, bootstrap, now, uid, audit, value, put
 from app.tools import call
-from app.agent import graph
-from app.llm import transcribe, synthesize, ModelUnavailable, stream_sink
+from common.service_client import agent_run
+import os
+if not os.getenv("AGENT_SERVICE_URL"):
+    from app.agent import graph
+from app.llm import transcribe, synthesize, ModelUnavailable, stream_sink, record_metric
 
 log = logging.getLogger(__name__)
 
@@ -58,9 +61,12 @@ async def progress(update,context):
         with suppress(asyncio.CancelledError):await task
 
 async def reply(update,context,text,keyboard=None):
+    import time
+    started=time.perf_counter()
     for i,part in enumerate(telegram_chunks(text)):
         await update.effective_message.reply_text(part,parse_mode='HTML',
             reply_markup=keyboard if i==0 else None,disable_web_page_preview=True)
+    record_metric('telegram_send_text','reply',started,'ok',1,'telegram')
     with Session() as s:voice=value(s,'voice_'+str(update.effective_user.id),False)
     if voice and setting('ENABLE_TTS','true')=='true':
         try:
@@ -78,22 +84,54 @@ async def reply(update,context,text,keyboard=None):
             await update.effective_message.reply_text('🔇 Synthèse vocale indisponible. '+detail)
 
 async def invoke_agent(update,context,state,config):
-    preview=None;last=0
-    async def show(text):
-        nonlocal preview,last
-        clock=asyncio.get_running_loop().time()
-        if clock-last<1.8:return
-        last=clock;content='🌿 Réponse en cours — provisoire\n\n'+plain_text(text)[:3000]
+    import time
+    started=time.perf_counter()
+    preview = None
+    preview_task = None
+    last_update = float('-inf')
+
+    async def send_preview(text):
+        nonlocal preview
+        content = '🌿 Réponse en cours — provisoire\n\n' + plain_text(text)[:3000]
         try:
-            if preview:await preview.edit_text(content)
-            else:preview=await update.effective_message.reply_text(content)
-        except Exception:pass
-    token=stream_sink.set(show)
-    try:return await graph.ainvoke(state,config=config)
+            async with asyncio.timeout(3):
+                if preview:
+                    await preview.edit_text(content)
+                else:
+                    preview = await update.effective_message.reply_text(content)
+        except Exception as error:
+            log.debug('Aperçu Telegram indisponible : %s', type(error).__name__)
+
+    async def queue_preview(text):
+        nonlocal preview_task, last_update
+        # Un seul envoi en vol. Gemini continue à lire ses fragments.
+        if preview_task and not preview_task.done():
+            return
+        clock = asyncio.get_running_loop().time()
+        if clock - last_update < 1.8:
+            return
+        last_update = clock
+        preview_task = asyncio.create_task(send_preview(text))
+
+    token = stream_sink.set(queue_preview)
+    try:
+        result=await agent_run(state, config=config, preview=queue_preview) if os.getenv("AGENT_SERVICE_URL") else await graph.ainvoke(state,config=config)
+        if isinstance(result,dict):record_metric('telegram_agent','request',started,result.get('generation_outcome','ok') if result.get('trace') or not os.getenv('AGENT_SERVICE_URL') else 'unavailable',1,'telegram')
+        log.info('telegram agent elapsed_ms=%d',round((time.perf_counter()-started)*1000))
+        return result
     finally:
         stream_sink.reset(token)
+        if preview_task:
+            preview_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await preview_task
         if preview:
-            with suppress(Exception):await preview.delete()
+            try:
+                async with asyncio.timeout(1):
+                    await preview.delete()
+            except Exception as error:
+                log.debug('Nettoyage de l’aperçu Telegram indisponible : %s', type(error).__name__)
+
 
 @owner_only
 async def start(update, context):
@@ -244,7 +282,7 @@ async def semaine(update, context):
 async def recherche(update, context):
     """Laboratoire local : même moteur et mêmes ACL que le web, sans LLM."""
     import shlex
-    from common.retrieval import search_trace
+    from common.service_client import rag_search as search_trace
     from common.security import ADMIN
     try:
         parts=shlex.split(' '.join(context.args));query=[];plant='';asset=''

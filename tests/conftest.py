@@ -20,7 +20,14 @@ from sqlalchemy import select
 def fresh(monkeypatch,tmp_path):
     from common.settings import invalidate
     invalidate()
-    shutil.copytree(Path(__file__).resolve().parents[1]/'data',tmp_path/'data')
+    # Use the shipped simulation fixtures, not the user's live document/image corpus.
+    # Individual tests add their own PDFs, documents and images.
+    def ignore_corpus(directory,names):
+        path=Path(directory)
+        if path.name=='docs':return [n for n in names if n not in ('simulation.md','simulation.md.json')]
+        if path.name=='images':return [n for n in names if n!='README.md']
+        return []
+    shutil.copytree(Path(__file__).resolve().parents[1]/'data',tmp_path/'data',ignore=ignore_corpus)
     monkeypatch.setenv('DATA_DIR',str(tmp_path/'data'))
     Base.metadata.drop_all(engine)
     bootstrap()

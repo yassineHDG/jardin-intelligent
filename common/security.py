@@ -1,13 +1,12 @@
 """Autorisations côté serveur communes au frontend, au RAG et au MCP."""
 import hashlib
-import hmac
 import json
 from sqlalchemy import select
 from fastapi import HTTPException
 from common.db import Session,now
 from common.admin_models import Account,ApiCredential
 
-ROLES=('admin','operator','reader')
+ROLES=('admin','user','operator','reader')
 ADMIN={'id':'legacy-admin','role':'admin','collections':['*']}
 
 def token_principal(token):
@@ -29,14 +28,33 @@ def account_principal(account_id):
 
 def can_read(asset,principal=None):
     p=principal if principal is not None else ADMIN
-    if p.get('role')=='admin':return True
+    if has_workspace_access(p):return True
     collections=p.get('collections',[])
     return (asset.collection in collections or '*' in collections) and p.get('role') in json.loads(asset.access_roles)
+
+
+def has_workspace_access(principal):
+    return principal['role'] in ('admin', 'user')
+
+
+# These endpoints grant or replace identities and credentials.
+USER_ADMIN_PATHS = frozenset({
+    '/api/security/accounts', '/api/security/clients',
+    '/api/google/credentials', '/api/google/authorize',
+})
+
+
+def manages_identity(path):
+    return any(path == prefix or path.startswith(prefix + '/') for prefix in USER_ADMIN_PATHS)
 
 
 def authorize(principal,method,path):
     role=principal['role']
     if role=='admin':return
+    if role == 'user':
+        if manages_identity(path):
+            raise HTTPException(403, 'Cette opération exige le rôle administrateur')
+        return
     if path.startswith(('/api/security','/api/settings','/api/vector','/api/google','/api/connections','/api/diagnostics','/api/privacy/admin','/api/reports')):
         raise HTTPException(403,'Cette fonction exige le rôle administrateur')
     if method in ('GET','HEAD','OPTIONS'):return
