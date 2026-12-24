@@ -39,6 +39,11 @@ jobs:
           MLFLOW_TRACKING_URI: sqlite:///ci-mlflow.db
         run: |
           python -c "from mlops.train import train,promote; a=train(trees=30); print(a); print('Champion:',promote(a['version']))"
+      - name: Evidently and Prefect pipeline smoke test
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///ci-mlflow.db
+          PREFECT_SERVER_ANALYTICS_ENABLED: 'false'
+        run: python -m mlops.flow
       - name: Build model-serving image
         run: docker build -f mlops/Dockerfile -t jardin-mlops:ci .
       - name: Docker API smoke (health only; no registry or production secrets)
