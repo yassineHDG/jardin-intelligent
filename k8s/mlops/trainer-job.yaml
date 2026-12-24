@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ml-training
+  namespace: jardin
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: trainer
+          image: jardin-mlops:local
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, mlops.flow]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: 'http://mlflow:5000'}
+            - {name: PREFECT_SERVER_ANALYTICS_ENABLED, value: 'false'}
+          volumeMounts:
+            - {name: artifacts, mountPath: /workspace/mlops/artifacts}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim: {claimName: mlops-artifacts}

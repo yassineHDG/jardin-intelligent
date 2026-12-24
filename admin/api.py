@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Depends, HTTPException, Request, Response, UploadFile, File
@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select, func, delete
-from common.db import Session, Document, Audit, Outbox, State, bootstrap, value, put, now, uid, audit
+from common.db import Session, Document, Audit, Outbox, State, Zone, bootstrap, value, put, now, uid, audit
 from common.admin_models import Asset, ChunkAsset, Task, LoginSession, OAuthState
 from common.assets import corpus_lock, CorpusBusy, root, safe_path, sync_disk, invalidate_asset, serialize
 from common.settings import IDENTITY_SETTINGS, public_settings, save, get, encrypt, decrypt
@@ -145,11 +145,40 @@ def overview(auth=Depends(authenticate)):
         return {'files':len(assets),'verified_files':sum(a.verified for a in assets),
             'bytes':sum(a.size for a in assets),'chunks':sum(1 for _ in s.scalars(select(ChunkAsset).where(ChunkAsset.asset_id.in_([a.id for a in assets])))),
             'images':sum(a.kind=='image' for a in assets),'manifest':manifest if has_workspace_access(auth['principal']) else {},
-            'garden':status(),'tasks':[task_json(t) for t in tasks] if has_workspace_access(auth['principal']) else [],
+            'garden':status(),'ml_enabled':bool(os.getenv('JARDIN_ML_URL') and os.getenv('JARDIN_ML_API_KEY')) and has_workspace_access(auth['principal']),'tasks':[task_json(t) for t in tasks] if has_workspace_access(auth['principal']) else [],
             'events':[{'at':a.at,'event':a.event,'actor':a.actor} for a in events] if has_workspace_access(auth['principal']) else [],
             'setup':{'gemini':bool(get('GEMINI_API_KEY')) or get('LLM_PROVIDER')=='ollama',
                      'telegram':bool(get('TELEGRAM_BOT_TOKEN')) and get('TELEGRAM_OWNER_ID','0')!='0',
                      'corpus':any(a.verified for a in assets),'index':bool(manifest.get('generation'))}}
+
+class MLForecastBody(BaseModel):
+    zone_id: str = Field(min_length=1,max_length=64)
+    temperature_c: float = Field(ge=-20,le=60,allow_inf_nan=False)
+
+@app.post('/api/ml/forecast')
+def ml_forecast(body: MLForecastBody, auth=Depends(authenticate)):
+    """Read-only forecast from current virtual garden state."""
+    if not has_workspace_access(auth['principal']):
+        raise HTTPException(403,'Accès au jardin requis')
+    url=os.getenv('JARDIN_ML_URL','')
+    key=os.getenv('JARDIN_ML_API_KEY','')
+    if not url or not key:
+        raise HTTPException(503,'Module MLOps non configuré')
+    with Session() as db:
+        zone=db.get(Zone,body.zone_id)
+        if not zone or not zone.enabled:
+            raise HTTPException(404,'Zone active introuvable')
+        clock=value(db,'clock',{})
+        event_time=datetime.fromtimestamp(clock['start']+clock['sim_seconds'],timezone.utc).isoformat()
+        payload={'zone_id':zone.id,'moisture_pct':zone.moisture,'dry_rate':zone.dry_rate,
+                 'threshold':zone.threshold,'temperature_c':body.temperature_c,'event_time':event_time}
+    import httpx
+    try:
+        result=httpx.post(url.rstrip('/')+'/predict',json=payload,headers={'X-API-Key':key},timeout=30)
+        result.raise_for_status()
+        return result.json()
+    except (httpx.HTTPError,ValueError):
+        raise HTTPException(503,'Prévision indisponible : vérifier le modèle champion et le service MLOps')
 
 @app.get('/api/files')
 def files(auth=Depends(authenticate)):

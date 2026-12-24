@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-store
+  namespace: jardin
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlops-artifacts
+  namespace: jardin
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: jardin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: mlflow
+          image: jardin-mlops:local
+          imagePullPolicy: IfNotPresent
+          args: []
+          command: [mlflow, server, --host, 0.0.0.0, --port, '5000', --backend-store-uri, 'sqlite:////mlflow/registry.db', --serve-artifacts, --artifacts-destination, /mlflow/artifacts]
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet: {path: /health, port: 5000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: registry, mountPath: /mlflow}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+      volumes:
+        - name: registry
+          persistentVolumeClaim: {claimName: mlflow-store}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: jardin
+spec:
+  selector: {app: mlflow}
+  ports:
+    - {name: http, port: 5000, targetPort: 5000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-api
+  namespace: jardin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: ml-api}
+  template:
+    metadata:
+      labels: {app: ml-api}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: jardin-mlops:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: 'http://mlflow:5000'}
+            - name: JARDIN_ML_API_KEY
+              valueFrom:
+                secretKeyRef: {name: jardin-env, key: JARDIN_ML_API_KEY}
+            - {name: JARDIN_ML_DB, value: /workspace/mlops/artifacts/predictions.db}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+          volumeMounts:
+            - {name: artifacts, mountPath: /workspace/mlops/artifacts}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim: {claimName: mlops-artifacts}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-api
+  namespace: jardin
+  labels:
+    app.kubernetes.io/name: ml-api
+    jardin-monitor: asgi
+spec:
+  selector: {app: ml-api}
+  ports:
+    - {name: http, port: 8000, targetPort: 8000}
