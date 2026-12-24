@@ -33,6 +33,8 @@ async def lifespan(app):
     jobs.stop()
 
 app=FastAPI(title='Jardin Studio',version='5.1.0',lifespan=lifespan,docs_url=None,redoc_url=None)
+from common.metrics import install_metrics
+install_metrics(app)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request,error):

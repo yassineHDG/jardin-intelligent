@@ -1,0 +1,1190 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulateur
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: simulateur
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: simulateur
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: simulateur
+        imagePullPolicy: IfNotPresent
+        image: jardin-python:local
+        command:
+        - python
+        - -m
+        - simulateur.main
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: mcp
+        imagePullPolicy: IfNotPresent
+        image: jardin-python:local
+        command:
+        - python
+        - -m
+        - mcp_server
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+        workingDir: /code/mcp
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        startupProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 60
+        livenessProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: mcp
+spec:
+  selector:
+    app.kubernetes.io/name: mcp
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-google
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-google
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp-google
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: mcp-google
+        imagePullPolicy: IfNotPresent
+        image: jardin-python:local
+        command:
+        - python
+        - server.py
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - name: tokens
+          mountPath: /tokens
+          readOnly: false
+        workingDir: /code/mcp-google
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        startupProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 60
+        livenessProbe:
+          tcpSocket:
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: tokens
+        persistentVolumeClaim:
+          claimName: google-tokens
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-google
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: mcp-google
+spec:
+  selector:
+    app.kubernetes.io/name: mcp-google
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rag
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: rag
+        imagePullPolicy: IfNotPresent
+        image: jardin-vision:local
+        command:
+        - uvicorn
+        - app.services:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8080'
+        - --no-access-log
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        - name: SERVICE_ROLE
+          value: rag
+        - name: HF_HOME
+          value: /models
+        - name: OMP_NUM_THREADS
+          value: '4'
+        - name: MKL_NUM_THREADS
+          value: '4'
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+        - name: models
+          mountPath: /models
+          readOnly: false
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      - name: models
+        persistentVolumeClaim:
+          claimName: model-cache
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: rag
+    jardin-monitor: asgi
+spec:
+  selector:
+    app.kubernetes.io/name: rag
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llm
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: llm
+        imagePullPolicy: IfNotPresent
+        image: jardin-vision:local
+        command:
+        - uvicorn
+        - app.services:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8080'
+        - --no-access-log
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        - name: SERVICE_ROLE
+          value: llm
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: llm
+    jardin-monitor: asgi
+spec:
+  selector:
+    app.kubernetes.io/name: llm
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: agent
+        imagePullPolicy: IfNotPresent
+        image: jardin-vision:local
+        command:
+        - uvicorn
+        - app.services:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8080'
+        - --no-access-log
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        - name: SERVICE_ROLE
+          value: agent
+        - name: RAG_SERVICE_URL
+          value: http://rag:8080
+        - name: LLM_SERVICE_URL
+          value: http://llm:8080
+        - name: AGENT_SERVICE_URL
+          value: http://agent:8080
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: agent
+    jardin-monitor: asgi
+spec:
+  selector:
+    app.kubernetes.io/name: agent
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: app
+        imagePullPolicy: IfNotPresent
+        image: jardin-vision:local
+        command:
+        - python
+        - -m
+        - app.supervisor
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        - name: RAG_SERVICE_URL
+          value: http://rag:8080
+        - name: LLM_SERVICE_URL
+          value: http://llm:8080
+        - name: AGENT_SERVICE_URL
+          value: http://agent:8080
+        - name: HF_HOME
+          value: /models
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: true
+        - name: models
+          mountPath: /models
+          readOnly: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      - name: models
+        persistentVolumeClaim:
+          claimName: model-cache
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: admin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: admin
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: admin
+        imagePullPolicy: IfNotPresent
+        image: jardin-vision:local
+        command:
+        - uvicorn
+        - admin.api:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8080'
+        - --no-access-log
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        - name: RAG_SERVICE_URL
+          value: http://rag:8080
+        - name: LLM_SERVICE_URL
+          value: http://llm:8080
+        - name: AGENT_SERVICE_URL
+          value: http://agent:8080
+        - name: HF_HOME
+          value: /models
+        - name: TOKENS_DIR
+          value: /tokens
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+        volumeMounts:
+        - name: garden
+          mountPath: /code/data
+          readOnly: false
+        - name: models
+          mountPath: /models
+          readOnly: false
+        - name: tokens
+          mountPath: /tokens
+          readOnly: false
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /api/health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+      - name: garden
+        persistentVolumeClaim:
+          claimName: garden-data
+      - name: models
+        persistentVolumeClaim:
+          claimName: model-cache
+      - name: tokens
+        persistentVolumeClaim:
+          claimName: google-tokens
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+      - name: seed-data
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import fcntl, pathlib, shutil\nroot=pathlib.Path('/seed')\nwith (root/'.seed.lock').open('a')\
+          \ as lock:\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    if not (root/'.seeded').exists():\n\
+          \        shutil.copytree('/code/data', root, dirs_exist_ok=True)\n     \
+          \   (root/'.seeded').touch()\n"
+        volumeMounts:
+        - name: garden
+          mountPath: /seed
+          readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: admin
+    jardin-monitor: asgi
+spec:
+  selector:
+    app.kubernetes.io/name: admin
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garden-exporter
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: garden-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: garden-exporter
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: garden-exporter
+        imagePullPolicy: IfNotPresent
+        image: jardin-python:local
+        command:
+        - uvicorn
+        - common.garden_exporter:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8080'
+        - --no-access-log
+        envFrom:
+        - secretRef:
+            name: jardin-env
+        env:
+        - name: DATABASE_URL
+          value: postgresql+psycopg://jardin:$(DB_PASSWORD)@db/jardin
+        - name: MQTT_HOST
+          value: mosquitto
+        - name: DATA_DIR
+          value: /code/data
+        - name: QDRANT_URL
+          value: http://qdrant:6333
+        - name: MCP_URL
+          value: http://mcp:8000/mcp
+        - name: MCP_GOOGLE_URL
+          value: http://mcp-google:8000/mcp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts: []
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 6
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes: []
+      initContainers:
+      - name: wait-db
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -c
+        - "import time, os, psycopg\nfor _ in range(120):\n    try:\n        with\
+          \ psycopg.connect(host='db', dbname='jardin', user='jardin', password=os.environ['DB_PASSWORD'],\
+          \ connect_timeout=2):\n            break\n    except psycopg.Error:\n  \
+          \      time.sleep(2)\nelse:\n    raise SystemExit('PostgreSQL unavailable')\n"
+        envFrom:
+        - secretRef:
+            name: jardin-env
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: garden-exporter
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: garden-exporter
+    jardin-monitor: native
+spec:
+  selector:
+    app.kubernetes.io/name: garden-exporter
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: frontend
+        imagePullPolicy: IfNotPresent
+        image: jardin-frontend:local
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: config
+          mountPath: /etc/nginx/conf.d/default.conf
+          subPath: nginx.conf
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+      volumes:
+      - name: config
+        configMap:
+          name: jardin-network-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+

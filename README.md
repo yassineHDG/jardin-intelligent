@@ -1,5 +1,7 @@
 # Jardin Intelligent — V5.0.0
 
+**Option DevOps (Kubernetes + Prometheus + Grafana)** : [installation locale, architecture, métriques et recette](k8s/README.md). Docker Compose reste disponible.
+
 Mise à jour V3/V4 : [procédure avec sauvegarde](docs/MISE_A_JOUR_V5.md).
 [Changelog des cinq points](docs/CHANGELOG_V5.md) · [Diagnostic Telegram](docs/DIAGNOSTIC_TELEGRAM_V5.md) · [Vérifications après déploiement](docs/VERIFICATION_V5.md) · [Validation automatisée](docs/VALIDATION_V5.md).
 
