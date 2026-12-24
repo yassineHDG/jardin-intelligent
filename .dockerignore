@@ -8,3 +8,15 @@ __pycache__/
 *.zip
 frontend/node_modules/
 frontend/dist/
+
+.venv-ml/
+.venv-feast/
+.dvc/
+.dvc-storage/
+mlruns/
+mlartifacts/
+mlops/dataset/moisture.csv
+mlops/artifacts/
+mlops/feature_repo/data/
+**/.terraform/
+**/*.tfstate*

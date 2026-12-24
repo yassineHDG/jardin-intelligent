@@ -1,0 +1,25 @@
+# kube-prometheus-stack, dedicated local development cluster.
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorNamespaceSelector: {}
+    ruleSelectorNilUsesHelmValues: false
+    ruleNamespaceSelector: {}
+    retention: 3d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+grafana:
+  admin:
+    existingSecret: jardin-grafana-auth
+    userKey: admin-user
+    passwordKey: admin-password
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+      uid: prometheus
+# No public ingress or LoadBalancer.

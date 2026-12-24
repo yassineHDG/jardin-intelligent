@@ -1,0 +1,5 @@
+outs:
+- md5: 97426dba923ba592a4592b44869a8733
+  size: 127005
+  hash: md5
+  path: moisture.csv

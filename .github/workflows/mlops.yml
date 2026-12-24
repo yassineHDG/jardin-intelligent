@@ -1,0 +1,94 @@
+name: MLOps validation
+on:
+  push:
+    paths:
+      - 'mlops/**'
+      - 'k8s/mlops/**'
+      - 'infra/kind/**'
+      - 'compose.mlops.yml'
+      - '.github/workflows/mlops.yml'
+  pull_request:
+    paths:
+      - 'mlops/**'
+      - 'k8s/mlops/**'
+      - 'infra/kind/**'
+      - 'compose.mlops.yml'
+      - '.github/workflows/mlops.yml'
+permissions:
+  contents: read
+jobs:
+  ml-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: mlops/requirements.txt
+      - run: python -m pip install -r mlops/requirements.txt
+      - name: Reproduce and verify dataset fingerprint
+        run: |
+          python -m mlops.generate
+          dvc add mlops/dataset/moisture.csv
+          git diff --exit-code -- mlops/dataset/moisture.csv.dvc
+      - run: python -m pytest mlops/tests -q
+      - name: MLflow registry smoke test
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///ci-mlflow.db
+        run: |
+          python -c "from mlops.train import train,promote; a=train(trees=30); print(a); print('Champion:',promote(a['version']))"
+      - name: Evidently and Prefect pipeline smoke test
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///ci-mlflow.db
+          PREFECT_SERVER_ANALYTICS_ENABLED: 'false'
+        run: python -m mlops.flow
+      - name: Build model-serving image
+        run: docker build -f mlops/Dockerfile -t jardin-mlops:ci .
+      - name: Docker API smoke (health only; no registry or production secrets)
+        run: |
+          docker run --rm -d --name jardin-ml-ci -p 127.0.0.1:8092:8000 jardin-mlops:ci
+          trap 'docker stop jardin-ml-ci || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8092/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs jardin-ml-ci
+          exit 1
+      - name: Kustomize render
+        run: kubectl kustomize k8s/mlops > /tmp/jardin-mlops.yaml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ml-evaluation
+          path: mlops/artifacts/evaluation.json
+  terraform-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/kind init -backend=false
+      - run: terraform -chdir=infra/kind validate
+  publish-image:
+    # Continuous delivery only after tests on main; no deployment to a private cluster.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ml-validation, terraform-validation]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/mlops" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: mlops/Dockerfile
+          push: true
+          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}

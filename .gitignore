@@ -9,3 +9,14 @@ __pycache__/
 *.db
 frontend/node_modules/
 frontend/dist/
+
+# MLOps local state and generated data
+.venv-ml/
+.venv-feast/
+.dvc-storage/
+mlruns/
+mlartifacts/
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan

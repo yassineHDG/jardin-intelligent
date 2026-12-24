@@ -1,0 +1,233 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: db
+        imagePullPolicy: IfNotPresent
+        image: postgres:16
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: jardin
+        - name: POSTGRES_USER
+          value: jardin
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: jardin-env
+              key: DB_PASSWORD
+        volumeMounts:
+        - name: db
+          mountPath: /var/lib/postgresql/data
+          readOnly: false
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - jardin
+            - -d
+            - jardin
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+      volumes:
+      - name: db
+        persistentVolumeClaim:
+          claimName: db-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: db
+spec:
+  selector:
+    app.kubernetes.io/name: db
+  ports:
+  - name: http
+    port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qdrant
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qdrant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qdrant
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: qdrant
+        imagePullPolicy: IfNotPresent
+        image: qdrant/qdrant:v1.15.5
+        ports:
+        - containerPort: 6333
+        volumeMounts:
+        - name: qdrant
+          mountPath: /qdrant/storage
+          readOnly: false
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 6333
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+      volumes:
+      - name: qdrant
+        persistentVolumeClaim:
+          claimName: qdrant-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: qdrant
+    jardin-monitor: native
+spec:
+  selector:
+    app.kubernetes.io/name: qdrant
+  ports:
+  - name: http
+    port: 6333
+    targetPort: 6333
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jardin-network-config
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+data:
+  mosquitto.conf: 'listener 1883
+
+    # Accessible uniquement aux conteneurs du reseau Docker, aucun port publie.
+
+    allow_anonymous true
+
+    persistence false
+
+    log_type error
+
+    log_type warning
+
+    '
+  nginx.conf: "server {\n  listen 80;\n  server_name _;\n  root /usr/share/nginx/html;\n\
+    \  index index.html;\n  client_max_body_size 52m;\n  access_log off;\n  add_header\
+    \ X-Content-Type-Options nosniff always;\n  add_header X-Frame-Options SAMEORIGIN\
+    \ always;\n  add_header Referrer-Policy no-referrer always;\n  add_header Content-Security-Policy\
+    \ \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src\
+    \ 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src\
+    \ 'none'; base-uri 'self'; frame-ancestors 'self'\" always;\n  location /api/\
+    \ {\n    proxy_pass http://admin:8080;\n    proxy_set_header Host $http_host;\n\
+    \    proxy_set_header X-Forwarded-Proto $scheme;\n    proxy_read_timeout 300s;\n\
+    \    proxy_connect_timeout 10s;\n  }\n  location /assets/ { expires 1y; add_header\
+    \ Cache-Control \"public, immutable\"; }\n  location / { try_files $uri $uri/\
+    \ /index.html; }\n}\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mosquitto
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mosquitto
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mosquitto
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: mosquitto
+        imagePullPolicy: IfNotPresent
+        image: eclipse-mosquitto:2
+        ports:
+        - containerPort: 1883
+        volumeMounts:
+        - name: config
+          mountPath: /mosquitto/config/mosquitto.conf
+          subPath: mosquitto.conf
+          readOnly: true
+        readinessProbe:
+          tcpSocket:
+            port: 1883
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+      volumes:
+      - name: config
+        configMap:
+          name: jardin-network-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mosquitto
+  namespace: jardin
+  labels:
+    app.kubernetes.io/part-of: jardin-intelligent
+    app.kubernetes.io/name: mosquitto
+spec:
+  selector:
+    app.kubernetes.io/name: mosquitto
+  ports:
+  - name: http
+    port: 1883
+    targetPort: 1883
+

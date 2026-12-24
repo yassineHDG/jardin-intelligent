@@ -1,0 +1,56 @@
+# Optional extension; use with docker-compose.yml.
+services:
+  admin:
+    environment:
+      JARDIN_ML_URL: http://ml-api:8000
+      JARDIN_ML_API_KEY: ${JARDIN_ML_API_KEY:?Set JARDIN_ML_API_KEY in .env}
+  mlflow:
+    image: jardin-mlops:local
+    build:
+      context: .
+      dockerfile: mlops/Dockerfile
+    command: [mlflow, server, --host, 0.0.0.0, --port, '5000', --backend-store-uri, 'sqlite:////mlflow/registry.db', --serve-artifacts, --artifacts-destination, /mlflow/artifacts]
+    volumes:
+      - mlflow_store:/mlflow
+    ports:
+      - '127.0.0.1:5000:5000'
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:5000/health',timeout=3)"]
+      interval: 10s
+      retries: 20
+  ml-api:
+    image: jardin-mlops:local
+    build:
+      context: .
+      dockerfile: mlops/Dockerfile
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      JARDIN_ML_API_KEY: ${JARDIN_ML_API_KEY:?Set JARDIN_ML_API_KEY in .env}
+      JARDIN_ML_DB: /workspace/mlops/artifacts/predictions.db
+    volumes:
+      - mlops_artifacts:/workspace/mlops/artifacts
+    ports:
+      - '127.0.0.1:8092:8000'
+    depends_on:
+      mlflow:
+        condition: service_healthy
+  ml-trainer:
+    image: jardin-mlops:local
+    build:
+      context: .
+      dockerfile: mlops/Dockerfile
+    profiles: [ml-training]
+    command: [python, -m, mlops.flow]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PREFECT_SERVER_ANALYTICS_ENABLED: 'false'
+    volumes:
+      - mlops_artifacts:/workspace/mlops/artifacts
+      - mlops_dataset:/workspace/mlops/dataset
+    depends_on:
+      mlflow:
+        condition: service_healthy
+volumes:
+  mlflow_store:
+  mlops_artifacts:
+  mlops_dataset:
