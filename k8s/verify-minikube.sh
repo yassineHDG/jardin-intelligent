@@ -47,7 +47,18 @@ kubectl wait --for=condition=Ready pod --all -n jardin --timeout=120s
 kubectl get pods -n jardin -o wide
 kubectl get pvc -n jardin
 kubectl get pvc -n jardin -o json | python -c 'import sys,json; v=json.load(sys.stdin)["items"]; assert len(v)==5 and all(x["status"]["phase"]=="Bound" for x in v), [(x["metadata"]["name"],x["status"]["phase"]) for x in v]; print("PVC_BOUND",len(v))'
-kubectl get pods -n jardin -o json | python -c 'import sys,json; v=json.load(sys.stdin)["items"]; assert len(v)==12 and all(any(c["type"]=="Ready" and c["status"]=="True" for c in x["status"].get("conditions",[])) for x in v), [x["metadata"]["name"] for x in v]; print("PODS_READY",len(v))'
+kubectl get pods -n jardin -o json | python -c '
+import json
+import sys
+
+pods = json.load(sys.stdin)["items"]
+expected = {"admin", "agent", "app", "db", "frontend", "garden-exporter", "llm", "mcp", "mcp-google", "mosquitto", "qdrant", "rag", "simulateur"}
+labels = [p["metadata"]["labels"].get("app.kubernetes.io/name") for p in pods]
+assert len(labels) == len(expected) and set(labels) == expected, labels
+not_ready = [p["metadata"]["name"] for p in pods if not any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", []))]
+assert not not_ready, not_ready
+print("PODS_READY", len(pods), sorted(labels))
+'
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 chart=$(tr -d '[:space:]' < k8s/monitoring/chart-version.txt)
