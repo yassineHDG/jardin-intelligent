@@ -51,6 +51,9 @@ spec:
           requests:
             cpu: 100m
             memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
       volumes:
       - name: db
         persistentVolumeClaim:
@@ -113,6 +116,9 @@ spec:
           requests:
             cpu: 100m
             memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
       volumes:
       - name: qdrant
         persistentVolumeClaim:
@@ -210,6 +216,9 @@ spec:
           requests:
             cpu: 50m
             memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
       volumes:
       - name: config
         configMap:

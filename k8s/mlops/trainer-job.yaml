@@ -21,6 +21,7 @@ spec:
             - {name: artifacts, mountPath: /workspace/mlops/artifacts}
           resources:
             requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: 2, memory: 3Gi}
       volumes:
         - name: artifacts
           persistentVolumeClaim: {claimName: mlops-artifacts}

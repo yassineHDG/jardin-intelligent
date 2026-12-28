@@ -1,6 +1,6 @@
 # Jardin Intelligent — laboratoire MLOps de prévision
 
-Objectif : prévoir une humidité du sol **à 24 heures simulées, sans arrosage, sous température supposée constante**. C'est une aide à l'anticipation, pas une commande. Le simulateur, ses validations et ses règles de sécurité restent inchangés. Le dashboard Jardin Studio présente cette prévision quand l'option MLOps est activée.
+Objectif : **prédiction à 24 h, 6 h en perspective** (non implémentée), sur l'humidité du sol simulée sans arrosage, sous température supposée constante. C'est une aide à l'anticipation, pas une commande. Le simulateur, ses validations et ses règles de sécurité restent inchangés. Le dashboard Jardin Studio présente cette prévision quand l'option MLOps est activée.
 
 ## Couverture des exigences pédagogiques
 
@@ -129,7 +129,7 @@ UI Prefect : http://localhost:4200. Avec cette variante les artefacts arrivent d
 
 ## 5. FastAPI, SQLite et labels différés
 
-Swagger : http://localhost:8092/docs. Authorize avec la clé API. Health et Prometheus sont accessibles sans clé uniquement sur les interfaces locales/internes ; les prédictions, le feedback et la qualité sont protégés.
+Swagger : http://localhost:8092/docs. Authorize avec la clé API. Health et `/metrics` ne sont pas authentifiés : acceptables uniquement via ClusterIP interne dans un cluster local de démonstration ou localhost en Compose, jamais exposés publiquement ; les prédictions, le feedback et la qualité sont protégés.
 
 ```powershell
 $headers = @{"X-API-Key"=$env:JARDIN_ML_API_KEY}

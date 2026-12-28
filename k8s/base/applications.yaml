@@ -46,6 +46,9 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -60,6 +63,9 @@ spec:
           claimName: garden-data
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -73,6 +79,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -135,6 +144,9 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -171,6 +183,9 @@ spec:
           claimName: garden-data
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -184,6 +199,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -261,6 +279,9 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
         volumeMounts:
         - name: tokens
           mountPath: /tokens
@@ -297,6 +318,9 @@ spec:
           claimName: google-tokens
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -386,6 +410,9 @@ spec:
           requests:
             cpu: 200m
             memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 2Gi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -430,6 +457,9 @@ spec:
           claimName: model-cache
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -443,6 +473,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -528,6 +561,9 @@ spec:
           requests:
             cpu: 200m
             memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 2Gi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -566,6 +602,9 @@ spec:
           claimName: garden-data
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -579,6 +618,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -670,6 +712,9 @@ spec:
           requests:
             cpu: 200m
             memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 2Gi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -708,6 +753,9 @@ spec:
           claimName: garden-data
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -721,6 +769,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -808,6 +859,9 @@ spec:
           requests:
             cpu: 200m
             memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 2Gi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -828,6 +882,9 @@ spec:
           claimName: model-cache
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -841,6 +898,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -917,6 +977,9 @@ spec:
           requests:
             cpu: 200m
             memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 2Gi
         volumeMounts:
         - name: garden
           mountPath: /code/data
@@ -967,6 +1030,9 @@ spec:
           claimName: google-tokens
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -980,6 +1046,9 @@ spec:
         - secretRef:
             name: jardin-env
       - name: seed-data
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -1063,6 +1132,9 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
         volumeMounts: []
         ports:
         - name: http
@@ -1095,6 +1167,9 @@ spec:
       volumes: []
       initContainers:
       - name: wait-db
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         image: jardin-python:local
         imagePullPolicy: IfNotPresent
         command:
@@ -1167,6 +1242,9 @@ spec:
           requests:
             cpu: 50m
             memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
       volumes:
       - name: config
         configMap:

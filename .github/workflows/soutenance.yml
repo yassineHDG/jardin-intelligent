@@ -1,0 +1,68 @@
+name: Soutenance - tests et recette Minikube
+on:
+  push:
+    branches: [feat/kubernetes-prometheus-grafana]
+    paths:
+      - 'tests/**'
+      - 'frontend/**'
+      - 'k8s/**'
+      - '.github/workflows/soutenance.yml'
+      - 'requirements.txt'
+      - 'Dockerfile*'
+permissions:
+  contents: read
+jobs:
+  full-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Record Git status and last 5 commits
+        run: |
+          git status --short --branch
+          git log --oneline -5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install core test dependencies
+        run: python -m pip install -r requirements.txt pytest==8.3.4 numpy==1.26.4
+      - name: Full application suite
+        run: python -m pytest tests -q -rA
+  full-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+  minikube-recette:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: azure/setup-helm@v4
+        with:
+          version: 'v3.16.4'
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.31.4'
+      - name: Install pinned Minikube
+        run: |
+          curl -fL --retry 1 -o /tmp/minikube https://github.com/kubernetes/minikube/releases/download/v1.35.0/minikube-linux-amd64
+          sudo install /tmp/minikube /usr/local/bin/minikube
+          minikube version
+      - name: Execute actual Minikube recipe
+        run: bash k8s/verify-minikube.sh

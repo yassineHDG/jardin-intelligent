@@ -96,12 +96,13 @@ helm repo update
 kubectl create namespace monitoring
 $grafanaPassword = [guid]::NewGuid().ToString('N')
 kubectl create secret generic jardin-grafana-auth -n monitoring --from-literal=admin-user=admin --from-literal=admin-password=$grafanaPassword
-helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring -f k8s/monitoring/helm-values.yaml --wait --timeout 15m
+$chartVersion = (Get-Content k8s/monitoring/chart-version.txt -Raw).Trim()
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version $chartVersion -n monitoring -f k8s/monitoring/helm-values.yaml --wait --timeout 15m
 kubectl apply -k k8s/monitoring
 kubectl get servicemonitor,prometheusrule -n jardin
 ```
 
-Conserver le mot de passe Grafana dans un gestionnaire de mots de passe local ; il n'est pas commité. Le chart est choisi depuis le dépôt Helm au moment de l'installation : noter sa version avec `helm list -n monitoring` pour reproduire l'environnement.
+Conserver le mot de passe Grafana dans un gestionnaire de mots de passe local ; il n'est pas commité. La version du chart est épinglée dans `k8s/monitoring/chart-version.txt` (65.8.1). Vérifier avec `helm list -n monitoring`.
 
 Dans deux terminaux différents :
 
@@ -148,6 +149,8 @@ python -m pytest tests/test_prometheus_metrics.py -q
 ```
 
 ## Limites et sécurité
+
+Les endpoints `/metrics` et `/metrics/` des services Python (dont l'exporteur jardin et l'API ML) et Qdrant ne sont **pas authentifiés** : acceptable uniquement pour le laboratoire local de confiance, via les Services ClusterIP internes. Ne jamais les publier via Ingress, NodePort, LoadBalancer ou proxy public ; prévoir une isolation réseau et une authentification des scrapes avant production. Les limites CPU/RAM sont configurées avec les requests dans les manifests locaux ; elles sont à ajuster selon les modèles utilisés.
 
 Ce déploiement de démonstration mono-nœud n'est pas une architecture de production hautement disponible. Les volumes RWO sont partagés sur le même nœud ; pour du multi-nœuds prévoir du stockage RWX et traiter les rôles à état. Les services internes ne sont pas exposés publiquement mais un ClusterIP ne constitue pas une isolation réseau complète : n'utiliser que dans un cluster de confiance, prévoir NetworkPolicies, RBAC et sauvegardes avant une mise en production. Les secrets Kubernetes ne sont pas chiffrés au repos par défaut dans tous les clusters. Les données de monitoring sont éphémères avec ces valeurs Helm. Aucun TLS public n'est installé. La suppression du namespace peut supprimer les PVC et leurs données : faire une sauvegarde avant toute suppression.
 
