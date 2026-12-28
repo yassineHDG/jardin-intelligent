@@ -9,14 +9,25 @@ cleanup(){
   if (( status != 0 )); then
     echo "RECIPE FAILED (exit $status)"
     minikube -p "$profile" status
-    kubectl --context "$profile" get pods,pvc -A -o wide
-    kubectl --context "$profile" get events -n jardin --sort-by=.lastTimestamp | tail -40
-    kubectl --context "$profile" get events -n monitoring --sort-by=.lastTimestamp | tail -30
-    for workload in deploy/admin deploy/rag deploy/mosquitto; do
-      kubectl --context "$profile" -n jardin get "$workload" -o wide
-      for container in prepare-volume-ownership seed-data admin rag mosquitto; do
-        kubectl --context "$profile" -n jardin logs "$workload" -c "$container" --previous --tail=30
-      done
+    kubectl --context "$profile" get pods -A -o wide
+    kubectl --context "$profile" get pvc -A
+    kubectl --context "$profile" get events -A --sort-by=.lastTimestamp
+    kubectl --context "$profile" get pods -A -o json | python -c '
+import json,sys
+for p in json.load(sys.stdin)["items"]:
+    s=p.get("status",{})
+    if s.get("phase")=="Succeeded" or any(c["type"]=="Ready" and c["status"]=="True" for c in s.get("conditions",[])):
+        continue
+    statuses={c["name"]:c.get("restartCount",0) for k in ("initContainerStatuses","containerStatuses") for c in s.get(k,[])}
+    for k in ("initContainers","containers"):
+        for c in p["spec"].get(k,[]):
+            print(p["metadata"]["namespace"],p["metadata"]["name"],c["name"],statuses.get(c["name"],0))
+' | while read -r ns pod container restarts; do
+      kubectl --context "$profile" -n "$ns" describe pod "$pod"
+      kubectl --context "$profile" -n "$ns" logs "$pod" -c "$container" --tail=100
+      if (( restarts > 0 )); then
+        kubectl --context "$profile" -n "$ns" logs "$pod" -c "$container" --previous --tail=100
+      fi
     done
   fi
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
