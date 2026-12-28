@@ -12,6 +12,12 @@ cleanup(){
     kubectl --context "$profile" get pods,pvc -A -o wide
     kubectl --context "$profile" get events -n jardin --sort-by=.lastTimestamp | tail -40
     kubectl --context "$profile" get events -n monitoring --sort-by=.lastTimestamp | tail -30
+    for workload in deploy/admin deploy/rag deploy/mosquitto; do
+      kubectl --context "$profile" -n jardin get "$workload" -o wide
+      for container in prepare-volume-ownership seed-data admin rag mosquitto; do
+        kubectl --context "$profile" -n jardin logs "$workload" -c "$container" --previous --tail=30
+      done
+    done
   fi
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   exit "$status"

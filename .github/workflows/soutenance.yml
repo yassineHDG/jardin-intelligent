@@ -17,21 +17,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 5
-      - name: Record Git status and last 5 commits
-        run: |
-          git status --short --branch
-          git log --oneline -5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: requirements.txt
       - name: Install core test dependencies
-        run: python -m pip install -r requirements.txt pytest==8.3.4 numpy==1.26.4
+        run: python -m pip install -r requirements.txt pytest numpy
       - name: Full application suite
-        run: python -m pytest tests -q -rA
+        run: python -m pytest tests -vv -rA -o faulthandler_timeout=60
   full-frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -61,7 +61,26 @@ spec:
       - name: garden
         persistentVolumeClaim:
           claimName: garden-data
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -181,7 +200,26 @@ spec:
       - name: garden
         persistentVolumeClaim:
           claimName: garden-data
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -316,7 +354,26 @@ spec:
       - name: tokens
         persistentVolumeClaim:
           claimName: google-tokens
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: tokens
+          mountPath: /volumes/tokens
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -455,7 +512,28 @@ spec:
       - name: models
         persistentVolumeClaim:
           claimName: model-cache
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
+        - name: models
+          mountPath: /volumes/models
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -600,7 +678,26 @@ spec:
       - name: garden
         persistentVolumeClaim:
           claimName: garden-data
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -751,7 +848,26 @@ spec:
       - name: garden
         persistentVolumeClaim:
           claimName: garden-data
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -880,7 +996,28 @@ spec:
       - name: models
         persistentVolumeClaim:
           claimName: model-cache
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
+        - name: models
+          mountPath: /volumes/models
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
@@ -1028,7 +1165,30 @@ spec:
       - name: tokens
         persistentVolumeClaim:
           claimName: google-tokens
+      # Minikube's hostPath volumes do not apply fsGroup ownership.
       initContainers:
+      - name: prepare-volume-ownership
+        image: jardin-python:local
+        imagePullPolicy: IfNotPresent
+        command: [sh, -ec, 'chown 10001:10001 /volumes/*']
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN]
+        resources:
+          requests: {cpu: 25m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: garden
+          mountPath: /volumes/garden
+        - name: models
+          mountPath: /volumes/models
+        - name: tokens
+          mountPath: /volumes/tokens
       - name: wait-db
         resources:
           requests: {cpu: 50m, memory: 64Mi}
