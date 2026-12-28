@@ -199,8 +199,8 @@ spec:
       - name: mosquitto
         imagePullPolicy: IfNotPresent
         image: eclipse-mosquitto:2
-        # Use the broker directly so the image entrypoint cannot chown the ConfigMap.
-        command: [mosquitto, -c, /mosquitto/config/mosquitto.conf]
+        # Run the broker directly with the read-only projected configuration.
+        command: [mosquitto, -c, /etc/jardin-mqtt/mosquitto.conf]
         securityContext:
           runAsNonRoot: true
           runAsUser: 1883
@@ -210,8 +210,7 @@ spec:
         - containerPort: 1883
         volumeMounts:
         - name: config
-          mountPath: /mosquitto/config/mosquitto.conf
-          subPath: mosquitto.conf
+          mountPath: /etc/jardin-mqtt
           readOnly: true
         readinessProbe:
           tcpSocket:
@@ -230,6 +229,10 @@ spec:
       - name: config
         configMap:
           name: jardin-network-config
+          defaultMode: 0444
+          items:
+          - key: mosquitto.conf
+            path: mosquitto.conf
 ---
 apiVersion: v1
 kind: Service
