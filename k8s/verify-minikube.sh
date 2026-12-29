@@ -9,6 +9,9 @@ cleanup(){
   if (( status != 0 )); then
     echo "RECIPE FAILED (exit $status)"
     minikube -p "$profile" status
+    # Kernel audit can explain denials that chmod and shell test -r cannot.
+    echo "MOSQUITTO_KERNEL_AUDIT"
+    sudo -n dmesg | grep -iE 'apparmor.*mosquitto|mosquitto.*apparmor|comm="mosquitto"' | tail -100
     kubectl --context "$profile" get pods -A -o wide
     kubectl --context "$profile" get pvc -A
     kubectl --context "$profile" get events -A --sort-by=.lastTimestamp
@@ -55,6 +58,9 @@ kubectl create secret generic jardin-env -n jardin --from-env-file=.env
 kubectl apply -k k8s/base
 kubectl wait --for=condition=Available deployment --all -n jardin --timeout=600s
 kubectl wait --for=condition=Ready pod --all -n jardin --timeout=120s
+# Prove that the real broker accepts an MQTT connection and publish.
+kubectl -n jardin exec deploy/mosquitto -- mosquitto_pub -h 127.0.0.1 -p 1883 -t jardin/ci/check -m ready
+echo "MQTT_PUBLISH_OK"
 kubectl get pods -n jardin -o wide
 kubectl get pvc -n jardin
 kubectl get pvc -n jardin -o json | python -c 'import sys,json; v=json.load(sys.stdin)["items"]; assert len(v)==5 and all(x["status"]["phase"]=="Bound" for x in v), [(x["metadata"]["name"],x["status"]["phase"]) for x in v]; print("PVC_BOUND",len(v))'

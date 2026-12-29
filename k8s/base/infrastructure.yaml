@@ -199,24 +199,21 @@ spec:
       - name: mosquitto
         imagePullPolicy: IfNotPresent
         image: eclipse-mosquitto:2.0.22
-        # Pin the 2.0 series: all three CI failures used 2.1.4 and failed to open config.
-        # Materialize the ConfigMap as a read-only regular file owned by the broker.
+        # Ubuntu AppArmor permits broker configuration under /etc/mosquitto.
+        # Mount a single read-only file; keep the broker non-root.
         command: ["/bin/sh", "-ec"]
         args:
         - |
-          umask 022
-          config_file=$(mktemp /tmp/jardin-mosquitto.XXXXXX)
-          printf '%s' "${JARDIN_MOSQUITTO_CONFIG:?missing Mosquitto configuration}" > "$config_file"
-          unset JARDIN_MOSQUITTO_CONFIG
-          chmod 0444 "$config_file"
+          config_file=/etc/mosquitto/mosquitto.conf
+          id
+          ls -l "$config_file"
           test -r "$config_file"
           exec mosquitto -c "$config_file"
-        env:
-        - name: JARDIN_MOSQUITTO_CONFIG
-          valueFrom:
-            configMapKeyRef:
-              name: jardin-network-config
-              key: mosquitto.conf
+        volumeMounts:
+        - name: config
+          mountPath: /etc/mosquitto/mosquitto.conf
+          subPath: mosquitto.conf
+          readOnly: true
         securityContext:
           runAsNonRoot: true
           runAsUser: 1883
@@ -237,6 +234,14 @@ spec:
           limits:
             cpu: 200m
             memory: 128Mi
+      volumes:
+      - name: config
+        configMap:
+          name: jardin-network-config
+          defaultMode: 0444
+          items:
+          - key: mosquitto.conf
+            path: mosquitto.conf
 ---
 apiVersion: v1
 kind: Service
