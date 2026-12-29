@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jardin-mlops-dashboard
+  namespace: jardin
+  labels:
+    grafana_dashboard: '1'
+data:
+  jardin-mlops.json: "{\n  \"uid\": \"jardin-mlops\",\n  \"title\": \"Jardin Intelligent\
+    \ | MLOps\",\n  \"tags\": [\n    \"jardin\",\n    \"mlops\"\n  ],\n  \"schemaVersion\"\
+    : 39,\n  \"version\": 1,\n  \"refresh\": \"15s\",\n  \"time\": {\n    \"from\"\
+    : \"now-1h\",\n    \"to\": \"now\"\n  },\n  \"panels\": [\n    {\n      \"id\"\
+    : 1,\n      \"title\": \"Prévisions par seconde\",\n      \"type\": \"timeseries\"\
+    ,\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"w\":\
+    \ 12,\n        \"h\": 8\n      },\n      \"datasource\": {\n        \"type\":\
+    \ \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\"\
+    : [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by(outcome)\
+    \ (rate(jardin_ml_predictions_total{namespace=\\\"jardin\\\"}[5m]))\",\n     \
+    \     \"legendFormat\": \"{{outcome}}\",\n          \"datasource\": {\n      \
+    \      \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n      \
+    \    }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"reqps\"\n        },\n        \"overrides\": []\n      }\n\
+    \    },\n    {\n      \"id\": 2,\n      \"title\": \"Latence des prédictions p95\"\
+    ,\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 12,\n\
+    \        \"y\": 0,\n        \"w\": 12,\n        \"h\": 8\n      },\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n    \
+    \  },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n        \
+    \  \"expr\": \"histogram_quantile(0.95,sum by(le)(rate(jardin_ml_prediction_duration_seconds_bucket{namespace=\\\
+    \"jardin\\\"}[5m])))\",\n          \"legendFormat\": \"p95\",\n          \"datasource\"\
+    : {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\
+    \n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"s\"\n        },\n        \"overrides\": []\n      }\n\
+    \    },\n    {\n      \"id\": 3,\n      \"title\": \"Nombre de réponses observées\"\
+    ,\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 0,\n\
+    \        \"y\": 8,\n        \"w\": 12,\n        \"h\": 8\n      },\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n    \
+    \  },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n        \
+    \  \"expr\": \"jardin_ml_labeled_predictions{namespace=\\\"jardin\\\"}\",\n  \
+    \        \"legendFormat\": \"v{{version}}\",\n          \"datasource\": {\n  \
+    \          \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n  \
+    \        }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"short\"\n        },\n        \"overrides\": []\n  \
+    \    }\n    },\n    {\n      \"id\": 4,\n      \"title\": \"Erreur MAE par version\
+    \ (labels disponibles)\",\n      \"type\": \"timeseries\",\n      \"gridPos\"\
+    : {\n        \"x\": 12,\n        \"y\": 8,\n        \"w\": 12,\n        \"h\"\
+    : 8\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n  \
+    \      \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n  \
+    \        \"refId\": \"A\",\n          \"expr\": \"jardin_ml_labeled_mae{namespace=\\\
+    \"jardin\\\"}\",\n          \"legendFormat\": \"v{{version}}\",\n          \"\
+    datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"\
+    prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n   \
+    \     \"defaults\": {\n          \"unit\": \"none\"\n        },\n        \"overrides\"\
+    : []\n      }\n    },\n    {\n      \"id\": 5,\n      \"title\": \"Dérive détectée\
+    \ (1 = alerte)\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n   \
+    \     \"x\": 0,\n        \"y\": 16,\n        \"w\": 12,\n        \"h\": 8\n  \
+    \    },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"\
+    uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n          \"\
+    refId\": \"A\",\n          \"expr\": \"jardin_ml_drift_detected{namespace=\\\"\
+    jardin\\\"}\",\n          \"legendFormat\": \"{{feature}}\",\n          \"datasource\"\
+    : {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\
+    \n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"none\"\n        },\n        \"overrides\": []\n   \
+    \   }\n    },\n    {\n      \"id\": 6,\n      \"title\": \"Disponibilité du service\
+    \ ML\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\"\
+    : 12,\n        \"y\": 16,\n        \"w\": 12,\n        \"h\": 8\n      },\n  \
+    \    \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"\
+    prometheus\"\n      },\n      \"targets\": [\n        {\n          \"refId\":\
+    \ \"A\",\n          \"expr\": \"up{namespace=\\\"jardin\\\",job=\\\"ml-api\\\"\
+    }\",\n          \"legendFormat\": \"ML API\",\n          \"datasource\": {\n \
+    \           \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n \
+    \         }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"none\"\n        },\n        \"overrides\": []\n   \
+    \   }\n    }\n  ]\n}"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: jardin-mlops-alerts
+  namespace: jardin
+spec:
+  groups:
+  - name: jardin-mlops
+    rules:
+    - alert: JardinMLDriftDetected
+      expr: jardin_ml_drift_detected{namespace="jardin"} == 1
+      for: 1m
+      labels:
+        severity: info
+      annotations:
+        summary: 'Dérive détectée dans le scénario ou les observations ML: {{ $labels.feature
+          }}'
+    - alert: JardinMLAPIDown
+      expr: up{namespace="jardin",job="ml-api"} == 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: API ML indisponible

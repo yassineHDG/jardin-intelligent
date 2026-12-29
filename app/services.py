@@ -43,6 +43,8 @@ async def lifespan(app):
     yield
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+from common.metrics import install_metrics
+install_metrics(app)
 @app.get('/health')
 def health():
     return {'ok':ready,'service':ROLE}

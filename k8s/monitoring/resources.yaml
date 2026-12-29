@@ -1,0 +1,178 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jardin-asgi
+  namespace: jardin
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      jardin-monitor: asgi
+  endpoints:
+  - port: http
+    path: /metrics/
+    interval: 15s
+    scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jardin-native
+  namespace: jardin
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      jardin-monitor: native
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s
+    scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: jardin-alerts
+  namespace: jardin
+spec:
+  groups:
+  - name: jardin
+    rules:
+    - alert: JardinTargetDown
+      expr: up{namespace="jardin",job=~"admin|rag|llm|agent|garden-exporter|qdrant"} == 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: Une cible Jardin ne répond plus
+        description: Vérifier les pods et le service {{ $labels.job }}.
+    - alert: JardinSimulatorStopped
+      expr: jardin_simulator_alive{namespace="jardin"} == 0 or absent(jardin_simulator_alive{namespace="jardin"})
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: Simulation arrêtée ou métriques absentes
+    - alert: JardinTankLow
+      expr: jardin_tank_litres{namespace="jardin"} < 20
+      for: 1m
+      labels:
+        severity: info
+      annotations:
+        summary: Réservoir simulé inférieur à 20 litres (seuil de démonstration)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jardin-grafana-dashboard
+  namespace: jardin
+  labels:
+    grafana_dashboard: '1'
+data:
+  jardin.json: "{\n  \"uid\": \"jardin-observability\",\n  \"title\": \"Jardin Intelligent | Observabilité\",\n  \"tags\"\
+    : [\n    \"jardin\",\n    \"kubernetes\"\n  ],\n  \"timezone\": \"browser\",\n  \"schemaVersion\": 39,\n  \"version\"\
+    : 1,\n  \"refresh\": \"15s\",\n  \"time\": {\n    \"from\": \"now-1h\",\n    \"to\": \"now\"\n  },\n  \"panels\": [\n\
+    \    {\n      \"id\": 1,\n      \"title\": \"Réservoir simulé\",\n      \"type\": \"stat\",\n      \"gridPos\": {\n  \
+    \      \"x\": 0,\n        \"y\": 0,\n        \"w\": 6,\n        \"h\": 5\n      },\n      \"datasource\": {\n        \"\
+    type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n          \"refId\"\
+    : \"A\",\n          \"expr\": \"jardin_tank_litres{namespace=\\\"jardin\\\"}\",\n          \"legendFormat\": \"Réservoir\"\
+    ,\n          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n         \
+    \ }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"litre\"\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n   \
+    \         \"lastNotNull\"\n          ]\n        },\n        \"colorMode\": \"value\",\n        \"graphMode\": \"none\"\
+    \n      }\n    },\n    {\n      \"id\": 2,\n      \"title\": \"Simulateur actif (1 = oui)\",\n      \"type\": \"stat\"\
+    ,\n      \"gridPos\": {\n        \"x\": 6,\n        \"y\": 0,\n        \"w\": 6,\n        \"h\": 5\n      },\n      \"\
+    datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"jardin_simulator_alive{namespace=\\\"jardin\\\"}\",\n \
+    \         \"legendFormat\": \"Simulateur\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n    \
+    \        \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"none\"\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\"\
+    : {\n          \"calcs\": [\n            \"lastNotNull\"\n          ]\n        },\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"none\"\n      }\n    },\n    {\n      \"id\": 3,\n      \"title\": \"Cibles Prometheus disponibles\"\
+    ,\n      \"type\": \"stat\",\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 0,\n        \"w\": 6,\n       \
+    \ \"h\": 5\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n  \
+    \    },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum(up{namespace=\\\"jardin\\\
+    \",job=~\\\"admin|rag|llm|agent|garden-exporter|qdrant\\\"})\",\n          \"legendFormat\": \"Cibles\",\n          \"\
+    datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n\
+    \      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"short\"\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ]\n        },\n        \"colorMode\": \"value\",\n        \"graphMode\": \"none\"\n      }\n    },\n    {\n\
+    \      \"id\": 4,\n      \"title\": \"Jours simulés\",\n      \"type\": \"stat\",\n      \"gridPos\": {\n        \"x\"\
+    : 18,\n        \"y\": 0,\n        \"w\": 6,\n        \"h\": 5\n      },\n      \"datasource\": {\n        \"type\": \"\
+    prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\"\
+    ,\n          \"expr\": \"jardin_simulated_days{namespace=\\\"jardin\\\"}\",\n          \"legendFormat\": \"Jours\",\n\
+    \          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n\
+    \        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"d\"\n        },\n     \
+    \   \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n        \
+    \    \"lastNotNull\"\n          ]\n        },\n        \"colorMode\": \"value\",\n        \"graphMode\": \"none\"\n  \
+    \    }\n    },\n    {\n      \"id\": 5,\n      \"title\": \"Humidité par zone\",\n      \"type\": \"timeseries\",\n  \
+    \    \"gridPos\": {\n        \"x\": 0,\n        \"y\": 5,\n        \"w\": 12,\n        \"h\": 8\n      },\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n \
+    \         \"refId\": \"A\",\n          \"expr\": \"jardin_zone_moisture_percent{namespace=\\\"jardin\\\"}\",\n       \
+    \   \"legendFormat\": \"{{zone}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"\
+    uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n         \
+    \ \"unit\": \"percent\"\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\": {\n\
+    \          \"displayMode\": \"list\",\n          \"placement\": \"bottom\"\n        },\n        \"tooltip\": {\n     \
+    \     \"mode\": \"multi\"\n        }\n      }\n    },\n    {\n      \"id\": 6,\n      \"title\": \"Seuil d'humidité par\
+    \ zone\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 5,\n        \"w\"\
+    : 12,\n        \"h\": 8\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\
+    \n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"jardin_zone_threshold_percent{namespace=\\\
+    \"jardin\\\"}\",\n          \"legendFormat\": \"{{zone}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\"\
+    ,\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"percent\"\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"\
+    legend\": {\n          \"displayMode\": \"list\",\n          \"placement\": \"bottom\"\n        },\n        \"tooltip\"\
+    : {\n          \"mode\": \"multi\"\n        }\n      }\n    },\n    {\n      \"id\": 7,\n      \"title\": \"Requêtes HTTP\
+    \ / seconde\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 13,\n       \
+    \ \"w\": 12,\n        \"h\": 8\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by(job)\
+    \ (rate(jardin_http_requests_total{namespace=\\\"jardin\\\"}[5m]))\",\n          \"legendFormat\": \"{{job}}\",\n    \
+    \      \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n  \
+    \      }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"reqps\"\n        },\n   \
+    \     \"overrides\": []\n      },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\": \"list\",\n\
+    \          \"placement\": \"bottom\"\n        },\n        \"tooltip\": {\n          \"mode\": \"multi\"\n        }\n \
+    \     }\n    },\n    {\n      \"id\": 8,\n      \"title\": \"Latence HTTP p95 (réponse complète)\",\n      \"type\": \"\
+    timeseries\",\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 13,\n        \"w\": 12,\n        \"h\": 8\n  \
+    \    },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n     \
+    \ \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"histogram_quantile(0.95, sum by(job,le)\
+    \ (rate(jardin_http_request_duration_seconds_bucket{namespace=\\\"jardin\\\"}[5m])))\",\n          \"legendFormat\": \"\
+    {{job}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n\
+    \          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"s\"\n    \
+    \    },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\":\
+    \ \"list\",\n          \"placement\": \"bottom\"\n        },\n        \"tooltip\": {\n          \"mode\": \"multi\"\n\
+    \        }\n      }\n    },\n    {\n      \"id\": 9,\n      \"title\": \"Erreurs HTTP 5xx / seconde\",\n      \"type\"\
+    : \"timeseries\",\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 21,\n        \"w\": 12,\n        \"h\": 8\n\
+    \      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n   \
+    \   \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by(job) (rate(jardin_http_requests_total{namespace=\\\
+    \"jardin\\\",status=~\\\"5..\\\"}[5m]))\",\n          \"legendFormat\": \"{{job}}\",\n          \"datasource\": {\n  \
+    \          \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"\
+    fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"reqps\"\n        },\n        \"overrides\": []\n    \
+    \  },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\": \"list\",\n          \"placement\": \"\
+    bottom\"\n        },\n        \"tooltip\": {\n          \"mode\": \"multi\"\n        }\n      }\n    },\n    {\n     \
+    \ \"id\": 10,\n      \"title\": \"Redémarrages de conteneurs\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n\
+    \        \"x\": 12,\n        \"y\": 21,\n        \"w\": 12,\n        \"h\": 8\n      },\n      \"datasource\": {\n   \
+    \     \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"targets\": [\n        {\n        \
+    \  \"refId\": \"A\",\n          \"expr\": \"sum by(pod) (kube_pod_container_status_restarts_total{namespace=\\\"jardin\\\
+    \"})\",\n          \"legendFormat\": \"{{pod}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n\
+    \            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"short\"\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"\
+    legend\": {\n          \"displayMode\": \"list\",\n          \"placement\": \"bottom\"\n        },\n        \"tooltip\"\
+    : {\n          \"mode\": \"multi\"\n        }\n      }\n    },\n    {\n      \"id\": 11,\n      \"title\": \"CPU utilisé\
+    \ par Pod\",\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 29,\n        \"\
+    w\": 12,\n        \"h\": 8\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"\
+    prometheus\"\n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by(pod)\
+    \ (rate(container_cpu_usage_seconds_total{namespace=\\\"jardin\\\",container!=\\\"\\\",container!=\\\"POD\\\"}[5m]))\"\
+    ,\n          \"legendFormat\": \"{{pod}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n    \
+    \        \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"cores\"\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"list\",\n          \"placement\": \"bottom\"\n        },\n        \"tooltip\": {\n \
+    \         \"mode\": \"multi\"\n        }\n      }\n    },\n    {\n      \"id\": 12,\n      \"title\": \"RAM par Pod\"\
+    ,\n      \"type\": \"timeseries\",\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 29,\n        \"w\": 12,\n\
+    \        \"h\": 8\n      },\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\
+    \n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by(pod) (container_memory_working_set_bytes{namespace=\\\
+    \"jardin\\\",container!=\\\"\\\",container!=\\\"POD\\\"})\",\n          \"legendFormat\": \"{{pod}}\",\n          \"datasource\"\
+    : {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n  \
+    \    \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"bytes\"\n        },\n        \"overrides\": []\n\
+    \      },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\": \"list\",\n          \"placement\"\
+    : \"bottom\"\n        },\n        \"tooltip\": {\n          \"mode\": \"multi\"\n        }\n      }\n    }\n  ]\n}"
+
